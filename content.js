@@ -88,11 +88,11 @@ const TOGETHER = {
 // accent = colour of the intro-page buttons (Learn about us, Explore, ...), background = page, text = main text, subtext = small grey text,
 // card = boxes (memory cards, blog posts, friend cards), cardText / cardSubtext = text inside those boxes.
 const THEME = {
-  mode: "light",
-  accent: "#1b2340",   // fallback button colour (each palette below has its own "accent" too)
-  light: { accent: "#1b2340", background: "#eef1f6", text: "#1b2340", subtext: "#5b6482", card: "#ffffff", cardText: "#1b2340", cardSubtext: "#5b6482" },
-  dark:  { accent: "#5b7cfa", background: "#131827", text: "#e9ecf6", subtext: "#98a1c0", card: "#1c2338", cardText: "#e9ecf6", cardSubtext: "#98a1c0" },
-  mixed: { accent: "#e8590c", background: "#1b2340", text: "#eef1f6", subtext: "#aab3d1", card: "#ffffff", cardText: "#1b2340", cardSubtext: "#5b6482" }  // dark page, light cards
+  mode: "dark",
+  accent: "#f3ece0",   // fallback button colour (each palette below has its own "accent" too)
+  light: { accent: "#151311", background: "#f2ece1", text: "#151311", subtext: "#6d665b", card: "#faf6ee", cardText: "#151311", cardSubtext: "#6d665b" },
+  dark:  { accent: "#f3ece0", background: "#050505", text: "#f3ece0", subtext: "#9a9387", card: "#111110", cardText: "#f3ece0", cardSubtext: "#9a9387" },
+  mixed: { accent: "#f3ece0", background: "#050505", text: "#f3ece0", subtext: "#9a9387", card: "#f2ece1", cardText: "#151311", cardSubtext: "#6d665b" }  // dark page, light cards
 };
 // Each friend's own colour is the "color" line in PEOPLE above. The Together page colour is TOGETHER.color.
 
@@ -104,3 +104,13 @@ const BLOG_SHEET = "";
 // STORIES (text memories, shown under each person's Memories and on the Together page): same idea, a second form.
 const STORY_FORM  = "";   // shows an "Add a story" button in the Stories tab
 const STORY_SHEET = "";   // published CSV link of the story form's responses sheet
+
+// ---- BACKGROUND MUSIC ----
+// The first song always plays first when the site opens (unless the viewer picked "Loop" or turned music off).
+// Default order = the order below. Viewers choose loop / shuffle / in order / off with the CD button (top left).
+const MUSIC = [
+  { title: "Chubina (Slowed)", artist: "",          src: "media/music/chubina.mp3" },
+  { title: "Let's Party",      artist: "Aylex",     src: "media/music/lets-party.mp3" },
+  { title: "Memories",         artist: "Lukrembo",  src: "media/music/memories.mp3" },
+  { title: "Wandering Away",   artist: "Aetheric",  src: "media/music/wandering-away.mp3" }
+];

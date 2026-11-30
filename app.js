@@ -12,6 +12,22 @@ function applyTheme(mode) {
   document.querySelectorAll("[data-theme]").forEach(b => b.setAttribute("aria-pressed", b.dataset.theme === mode));
   return mode;
 }
+// Switching looks: a circle grows out of the option you clicked (same reveal as the Dream CV site)
+const EASE = "cubic-bezier(.77, 0, .18, 1)";
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function switchTheme(mode, from) {
+  const r = document.documentElement;
+  const go = () => { themeMode = applyTheme(mode); try { localStorage.setItem(THEME_KEY, themeMode); } catch (err) {} };
+  if (mode === themeMode || !document.startViewTransition || reduceMotion || !from) return go();
+  r.classList.add("theme-switching");            // pauses other transitions while the colours flip
+  const b = from.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(go);
+  vt.ready.then(() => r.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+    { duration: 900, easing: EASE, pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+  vt.finished.finally(() => r.classList.remove("theme-switching"));
+}
 let saved; try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
 themeMode = applyTheme(["light", "dark", "mixed"].includes(saved) ? saved : THEME.mode);
 
@@ -23,9 +39,12 @@ const PAGE = 24;                 // photos shown per "Show more" click
 let cur = { photos: [], shown: 0 };
 
 // Round photo; if the file is missing, the initial letter shows instead
-const avatar = p => `<span class="av" style="--c:${p.color}"><b>${esc(p.name[0])}</b>
+const avatar = p => `<span class="av" style="--pc:${p.color}"><b>${esc(p.name[0])}</b>
   <img src="${esc(p.photo)}" alt="${esc(p.name)}" onerror="this.remove()"></span>`;
 
+// Headings: a calligraphic swash capital + the rest in the serif (same as the Dream CV titles)
+const swash = (tag, t) => { const [cap, ...rest] = [...String(t)];
+  return `<${tag} class="sw" aria-label="${esc(t)}"><span class="sw-cap" aria-hidden="true">${esc(cap)}</span><span class="sw-rest" aria-hidden="true">${esc(rest.join(""))}</span></${tag}>`; };
 const para = t => esc(t).split(/\n\s*\n/).map(x => `<p>${x.replace(/\n/g, "<br>")}</p>`).join("");
 const back = (href, label) => `<a class="back" href="${href}">← ${esc(label)}</a>`;
 
@@ -48,7 +67,7 @@ const videoThumb = (v, i) => { const yt = ytId(v);
 function home() {
   return `<section class="home">
     <div class="faces">${PEOPLE.map(avatar).join("")}</div>
-    <h1>${esc(SITE.title)}</h1><p class="sub">${esc(SITE.subtitle)}</p>
+    ${swash("h1", SITE.title)}<p class="sub">${esc(SITE.subtitle)}</p>
     <div class="quotes">${HOME.quotes.map(q => `<blockquote>“${esc(q.text)}”<cite>${esc(q.by)}</cite></blockquote>`).join("")}</div>
     <a class="btn big" href="#/about">${esc(HOME.button)}</a></section>`;
 }
@@ -56,16 +75,16 @@ function home() {
 // ---- PAGE: hub with 3 friends + together ----
 function about() {
   return `${back("#/", "Home")}<section class="hub">
-    <div class="cards">${PEOPLE.map((p, i) => `<a class="card" style="--c:${p.color}" href="#/p/${i}">
-      ${avatar(p)}<h2>${esc(p.name)}</h2><p>${esc(p.tagline)}</p><span class="btn">${esc(HUB.friendButton)}</span></a>`).join("")}</div>
-    <div class="tog"><h2>${esc(HUB.togetherTitle)}</h2><a class="btn big" href="#/together">${esc(HUB.togetherButton)}</a></div></section>`;
+    <div class="cards">${PEOPLE.map((p, i) => `<a class="card" style="--pc:${p.color}" href="#/p/${i}">
+      ${avatar(p)}${swash("h2", p.name)}<p>${esc(p.tagline)}</p><span class="btn">${esc(HUB.friendButton)}</span></a>`).join("")}</div>
+    <div class="tog">${swash("h2", HUB.togetherTitle)}<a class="btn big" href="#/together">${esc(HUB.togetherButton)}</a></div></section>`;
 }
 
 // ---- PAGE: one friend -> Memories / Blog ----
 function friend(i) {
   const p = PEOPLE[i];
-  return `${back("#/about", "Everyone")}<section class="friend" style="--c:${p.color}">
-    ${avatar(p)}<h1>${esc(p.name)}</h1><p class="sub">${esc(p.tagline)}</p><p class="bio">${esc(p.bio)}</p>
+  return `${back("#/about", "Everyone")}<section class="friend" style="--pc:${p.color}">
+    ${avatar(p)}${swash("h1", p.name)}<p class="sub">${esc(p.tagline)}</p><p class="bio">${esc(p.bio)}</p>
     <div class="two"><a class="btn big" href="#/p/${i}/memories">Memories</a><a class="btn big" href="#/p/${i}/blog">Blog</a></div></section>`;
 }
 
@@ -78,7 +97,7 @@ function memories(o, backHref, backLabel, title) {
                 ["videos", `Videos (${(o.videos || []).length})`, (o.videos || []).length],
                 ["stories", `Stories (${nStories})`, nStories || STORY_SHEET || STORY_FORM]].filter(t => t[2]);
   const more = cur.photos.length > cur.shown ? `<button class="btn" data-more>Show more</button>` : "";
-  return `${back(backHref, backLabel)}<section class="mem" style="--c:${o.color}"><h1>${esc(title)}</h1>
+  return `${back(backHref, backLabel)}<section class="mem" style="--pc:${o.color}">${swash("h1", title)}
     ${o.intro ? `<p class="bio">${esc(o.intro)}</p>` : ""}
     <div class="tabs">${tabs.map((t, k) => `<button data-tab="${t[0]}" class="${k ? "" : "on"}">${t[1]}</button>`).join("")}</div>
     <div class="panel" id="photos"><div class="gallery" id="gal">${photoFigs(0, cur.shown)}</div>${more}</div>
@@ -116,14 +135,16 @@ function loadSheet(url) {                    // columns: Timestamp, Who, Title, 
 const postHTML = (b, raw) => `<details class="card2"><summary>${esc(b.title)}<time>${esc(raw ? b.date : fmtDate(b.date))}</time></summary>${para(b.text)}</details>`;
 function blog(i) {
   const p = PEOPLE[i];
-  return `${back(`#/p/${i}`, p.name)}<section class="mem" style="--c:${p.color}"><h1>${esc(p.name)}’s blog</h1>
+  return `${back(`#/p/${i}`, p.name)}<section class="mem" style="--pc:${p.color}">${swash("h1", `${p.name}’s blog`)}
     ${BLOG_FORM ? `<p><a class="btn" href="${esc(BLOG_FORM)}" target="_blank" rel="noopener">Write a post</a></p>` : ""}
     <div id="sheetPosts" style="margin-top:1.2rem"></div>
     ${(p.blogs || []).map(b => postHTML(b)).join("")}</section>`;
 }
 
 // ---- Router: reads the address and shows the right page ----
-function route() {
+// Things that rise in one after another when a page opens
+const REVEAL = ".back, .friend > :not(h1), .mem > :not(h1), .cards > .card, .tog > :not(h2)";
+function route(sliding) {
   const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/");
   const p = PEOPLE[b];
   let html;
@@ -134,8 +155,14 @@ function route() {
   else if (a === "p" && p && c === "blog") html = blog(b);
   else html = home();
   closeLb();
-  $("view").innerHTML = `<div class="page">${html}</div>`;  // fresh element each time, so its CSS animation replays
+  $("view").innerHTML = `<div class="page${sliding ? " vt" : ""}">${html}</div>`;  // fresh element each time, so its CSS animation replays
   window.scrollTo(0, 0);
+  const pg = $("view").firstElementChild;
+  const rv = a && !reduceMotion ? [...pg.querySelectorAll(REVEAL)] : [];
+  rv.forEach((el, i) => { el.classList.add("rv"); el.style.setProperty("--i", Math.min(i, 10)); });
+  setTimeout(() => pg.classList.add("is-in"), sliding ? 260 : 40);
+  setTimeout(() => { rv.forEach(el => el.classList.remove("rv")); pg.classList.add("is-done"); }, 3200);   // hand hover effects back once it's in
+  markSeen(pg);
   if (a === "p" && p && c === "blog") {
     const h = location.hash;
     loadSheet(BLOG_SHEET).then(all => {
@@ -156,6 +183,23 @@ function route() {
     });
   }
 }
+
+// ---- Buttons glow while idle; once clicked they stay calm until the page is reloaded ----
+const seenBtns = new Set();
+const btnKey = b => (b.closest("[href]")?.getAttribute("href") || location.hash) + "|" + (b.querySelector(".lbl") || b).textContent.trim();
+function markSeen(root) {
+  root.querySelectorAll(".btn").forEach(b => {
+    if (!b.querySelector(".lbl")) {             // two stacked copies of the label: normal + calligraphic (shown mid-glow)
+      const t = esc(b.textContent.trim());
+      b.innerHTML = `<span class="lbl">${t}</span><span class="lbl-alt" aria-hidden="true">${t}</span>`;
+    }
+    if (seenBtns.has(btnKey(b))) b.classList.add("seen");
+  });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".btn") || e.target.closest(".card")?.querySelector(".btn");
+  if (b) { seenBtns.add(btnKey(b)); b.classList.add("seen"); }
+}, true);
 
 // ---- Clicks: tabs, show more, photo viewer ----
 document.addEventListener("click", e => {
@@ -178,13 +222,15 @@ document.addEventListener("click", e => {
 
 // ---- Full-screen viewer: photos (arrows / swipe) and videos (play, pause, previous, next) ----
 let idx = 0, mode = "photo";
-function closeLb() { $("lb").hidden = true; $("lb").innerHTML = ""; $("lb").className = ""; document.body.style.overflow = ""; }  // emptying it also stops any playing video
+function closeLb() { window.BGM?.duck(false); $("lb").hidden = true; $("lb").innerHTML = ""; $("lb").className = ""; document.body.style.overflow = ""; }  // emptying it also stops any playing video
 function openPhoto(i) {
+  window.BGM?.duck(false);
   idx = i; mode = "photo"; const p = cur.photos[i], src = typeof p === "string" ? p : p.src;
   $("lb").hidden = false; $("lb").className = ""; document.body.style.overflow = "hidden";   // page behind can't scroll
   $("lb").innerHTML = `<button data-close aria-label="Close">✕</button><button data-step="-1" aria-label="Previous">‹</button><img src="${esc(src)}" alt=""><button data-step="1" aria-label="Next">›</button>`;
 }
 function openVideo(i) {
+  window.BGM?.duck(true);   // background music steps aside while a video plays
   idx = i; mode = "video"; const v = cur.videos[i], yt = ytId(v), n = cur.videos.length;
   $("lb").hidden = false; $("lb").className = "vmode"; document.body.style.overflow = "hidden";
   $("lb").innerHTML = `<button data-close aria-label="Close">✕</button>
@@ -212,14 +258,24 @@ $("lb").addEventListener("touchend", e => {
 
 // ---- Start ----
 document.title = SITE.title;
-$("nav").innerHTML = `<a href="#/">${esc(SITE.title)}</a>
+$("nav").innerHTML = `<div class="brand"><a href="#/">${esc(SITE.title)}</a><div id="bgm"></div></div>
   <div class="set"><button id="setBtn" aria-expanded="false">⚙ Settings</button>
     <div id="setPanel" hidden><p>Appearance</p>
       ${["light", "dark", "mixed"].map(m => `<button data-theme="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div></div>`;
 themeMode = applyTheme(themeMode);   // nav now exists, so highlight the active option
 $("footer").textContent = SITE.footer;
-window.addEventListener("hashchange", route);
-route();
+// Pages slide in from the right going deeper, and slide back out to the right going back
+const depthOf = h => { const [a, , c] = h.replace(/^#\/?/, "").split("/"); return !a ? 0 : a === "about" ? 1 : a === "together" || (a === "p" && !c) ? 2 : 3; };
+let depth = depthOf(location.hash);
+window.addEventListener("hashchange", () => {
+  const d = depthOf(location.hash), back = d < depth; depth = d;
+  if (!document.startViewTransition || reduceMotion) return route();
+  const r = document.documentElement;
+  r.classList.add("vt-route", back ? "vt-back" : "vt-fwd");
+  const vt = document.startViewTransition(() => route(true));
+  vt.finished.finally(() => r.classList.remove("vt-route", "vt-back", "vt-fwd"));
+});
+(window.LOADER ? LOADER.done : Promise.resolve()).then(route);   // first page builds in as the loading screen fades
 
 // ---- Settings menu: open/close, and choosing a look ----
 const closeSettings = () => { $("setPanel").hidden = true; $("setBtn").setAttribute("aria-expanded", "false"); };
@@ -228,8 +284,8 @@ document.addEventListener("click", e => {
     const open = $("setPanel").hidden;
     $("setPanel").hidden = !open; $("setBtn").setAttribute("aria-expanded", open);
   } else if (e.target.closest("[data-theme]")) {
-    themeMode = applyTheme(e.target.dataset.theme);
-    try { localStorage.setItem(THEME_KEY, themeMode); } catch (err) {}
+    const opt = e.target.closest("[data-theme]");
+    switchTheme(opt.dataset.theme, opt);
   } else if (!e.target.closest("#setPanel")) closeSettings();
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSettings(); });

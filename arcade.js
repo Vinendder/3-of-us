@@ -1,0 +1,469 @@
+// arcade.js — the easter egg: a game button (bottom right) that opens a retro arcade
+// with two games (arcade-runner.js, arcade-shooter.js), a retro jukebox and 8-bit sound effects.
+(function () {
+  "use strict";
+
+  // ---------- SETTINGS (edit these) ----------
+  const FRIENDS = [   // faces live in media/arcade/faces/<key>-1.png ... -4.png
+    { key: "ganesh",    name: "Ganesh",    color: "#2f7bff" },
+    { key: "varun",     name: "Varun",     color: "#ff3b3b" },
+    { key: "vinendder", name: "Vinendder", color: "#2bd96b" }
+  ];
+  const TRACKS = [    // track 1 plays on the menus; the other three play at random during games
+    { title: "Retro Lounge",        artist: "BransBoynd", src: "media/arcade/music/retro-lounge.mp3", menu: true },
+    { title: "Retro Music",         artist: "Kulakovka",  src: "media/arcade/music/retro-music.mp3" },
+    { title: "Synthwave Retro 80s", artist: "ArpMedia",   src: "media/arcade/music/synthwave-80s.mp3" },
+    { title: "Retro Game Music",    artist: "MoodMode",   src: "media/arcade/music/retro-game.mp3" }
+  ];
+  const BITS = ["🎮", "🕹️", "👾", "⭐", "🪙", "🎉", "🧸", "🎈", "💥", "🍬", "🏆", "🚀"];
+  const CONFETTI = ["#ff3b3b", "#2f7bff", "#ffd23f", "#2bd96b", "#ff4fd8", "#33e1ff", "#ffffff"];
+  // -------------------------------------------
+
+  if (typeof PEOPLE !== "undefined") FRIENDS.forEach((f, i) => { if (PEOPLE[i]) f.name = PEOPLE[i].name; });
+  FRIENDS.forEach((f) => (f.faces = [1, 2, 3, 4].map((n) => `media/arcade/faces/${f.key}-${n}.png`)));
+
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isTouch = matchMedia("(pointer: coarse)").matches;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true }, store.get("friends-arcade", {}));
+  const saveSettings = () => store.set("friends-arcade", settings);
+  const hiScores = store.get("friends-arcade-hi", {});
+  const pad = (n, l = 6) => String(Math.max(0, Math.floor(n))).padStart(l, "0");
+
+  // ---------- Pixel art (characters -> coloured squares) ----------
+  const PAL = { w: "#f5f7ff", k: "#0b1033", K: "#1a1a2e", r: "#ff3b3b", g: "#2bd96b", y: "#ffd23f", c: "#33e1ff", b: "#2f7bff",
+                B: "#1d4fc4", p: "#ff4fd8", s: "#f2c79a", o: "#ff8a1f", W: "#c9cff5", P: "#7b3bff" };
+  const ART = {
+    pad: ["...wwwwwwwwww...", "..wwwwwwwwwwww..", ".wwwkwwwwwwrwww.", "wwwkkkwwwwgwywww", "wwwwkwwwwwwcwwww",
+          "wwwwwwwwwwwwwwww", "wwwwww....wwwwww", ".wwww......wwww.", "..ww........ww.."],
+    runner: ["....KKKK....", "...KssssK...", "...KssssK...", "....KKKK....", "...bbbbbb...", "..bbbbbbbs..",
+             ".s.bbbbbb...", "...bbbbbb...", "...KK..KK...", "..KK....KK..", ".KK......KK.", "yy........yy"],
+    ship: [".....w.....", "....wbw....", "....wbw....", "...wwbww...", "...wcccw...", "..wwcccww..", ".rwwwwwwwr.",
+           "rrwwbwbwwrr", "rwwbbwbbwwr", "r.wwwwwww.r", "..yy...yy..", "..y.....y.."]
+  };
+  function svgArt(map, extra = "") {
+    const w = map[0].length, h = map.length;
+    let rects = "";
+    map.forEach((row, y) => [...row].forEach((ch, x) => { if (PAL[ch]) rects += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${PAL[ch]}"/>`; }));
+    return `<svg viewBox="-1 -1 ${w + 2} ${h + 2}" shape-rendering="crispEdges" aria-hidden="true" ${extra}>${rects}</svg>`;
+  }
+  function drawArt(ctx, map, x, y, size, colors = PAL) {   // used by the games (canvas)
+    map.forEach((row, j) => [...row].forEach((ch, i) => { if (colors[ch]) { ctx.fillStyle = colors[ch]; ctx.fillRect(x + i * size, y + j * size, size, size); } }));
+  }
+
+  // ---------- 8-bit sound effects (generated, no files) ----------
+  let ac;
+  function audioCtx() {
+    if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+  function tone({ type = "square", f = 440, f2, dur = 0.1, vol = 0.1, delay = 0 }) {
+    const a = audioCtx(); if (!a || !settings.sfx) return;
+    const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.03);
+  }
+  let noiseBuf;
+  function noise({ dur = 0.3, vol = 0.2, lp = 1200, delay = 0 }) {
+    const a = audioCtx(); if (!a || !settings.sfx) return;
+    if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const t = a.currentTime + delay, s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = noiseBuf; f.type = "lowpass"; f.frequency.setValueAtTime(lp, t); f.frequency.exponentialRampToValueAtTime(80, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur + 0.05);
+  }
+  const notes = (list, opts = {}) => list.forEach((f, i) => tone(Object.assign({ f, dur: 0.1, vol: 0.07, delay: i * (opts.gap || 0.07) }, opts)));
+  const SFX = {
+    shoot: () => tone({ f: 920, f2: 320, dur: 0.06, vol: 0.035 }),
+    hit: () => noise({ dur: 0.07, vol: 0.12, lp: 3200 }),
+    boom: () => { noise({ dur: 0.45, vol: 0.28, lp: 1000 }); tone({ type: "triangle", f: 140, f2: 40, dur: 0.4, vol: 0.18 }); },
+    big: () => { noise({ dur: 1.2, vol: 0.4, lp: 800 }); tone({ type: "sawtooth", f: 100, f2: 28, dur: 1.1, vol: 0.2 }); },
+    power: () => notes([523, 659, 784, 1047, 1319], { gap: 0.055, vol: 0.07 }),
+    coin: () => { tone({ f: 988, dur: 0.06, vol: 0.06 }); tone({ f: 1319, dur: 0.14, vol: 0.06, delay: 0.06 }); },
+    jump: () => tone({ f: 280, f2: 720, dur: 0.14, vol: 0.06 }),
+    jump2: () => tone({ f: 420, f2: 1100, dur: 0.14, vol: 0.06 }),
+    hurt: () => { tone({ type: "sawtooth", f: 420, f2: 70, dur: 0.32, vol: 0.12 }); noise({ dur: 0.2, vol: 0.12, lp: 2000 }); },
+    select: () => tone({ f: 660, dur: 0.05, vol: 0.06 }),
+    start: () => notes([392, 523, 659, 784, 1047], { gap: 0.07, vol: 0.08 }),
+    over: () => notes([523, 392, 330, 262, 196], { type: "triangle", gap: 0.17, dur: 0.22, vol: 0.13 }),
+    warn: () => notes([880, 660, 880, 660], { type: "square", gap: 0.18, dur: 0.15, vol: 0.06 }),
+    pause: () => tone({ f: 440, f2: 660, dur: 0.08, vol: 0.06 })
+  };
+
+  // ---------- Arcade music (separate from the site's music, which steps aside) ----------
+  const music = { audio: new Audio(), idx: -1, context: "menu", fade: null, history: [] };
+  music.audio.preload = "auto";
+  const volume = () => settings.vol / 10;
+  function mFade(target, ms, done) {
+    clearInterval(music.fade);
+    const a = music.audio, from = a.volume, steps = 18; let i = 0;
+    music.fade = setInterval(() => { i++; a.volume = Math.min(1, Math.max(0, from + (target - from) * (i / steps))); if (i >= steps) { clearInterval(music.fade); done && done(); } }, ms / steps);
+  }
+  function pickTrack() {
+    const n = TRACKS.length, gameIdx = TRACKS.map((t, i) => i).filter((i) => !TRACKS[i].menu);
+    if (settings.mode === "loop") return settings.loopIdx;
+    if (settings.mode === "auto" && music.context === "menu") return 0;
+    const pool = settings.mode === "shuffle" ? TRACKS.map((t, i) => i) : gameIdx;
+    const block = music.history.slice(-Math.min(pool.length - 1, settings.mode === "shuffle" ? 2 : 1));
+    const opts = pool.filter((i) => !block.includes(i));
+    return opts[Math.floor(Math.random() * opts.length)] ?? pool[0];
+  }
+  function playTrack(i, force) {
+    const a = music.audio;
+    if (settings.mode === "off" || !open) { a.pause(); return renderJuke(); }
+    if (i === music.idx && !a.paused && !force) return renderJuke();
+    const go = () => {
+      music.idx = i; music.history.push(i); music.history = music.history.slice(-6);
+      a.src = TRACKS[i].src;
+      a.loop = settings.mode === "loop" || (settings.mode === "auto" && music.context === "menu");
+      a.volume = 0;
+      a.play().then(() => mFade(volume(), 700)).catch(() => {});
+      renderJuke();
+    };
+    if (!a.paused && a.src) mFade(0, 450, go); else go();
+  }
+  music.audio.addEventListener("ended", () => playTrack(pickTrack(), true));
+  ["play", "pause"].forEach((t) => music.audio.addEventListener(t, renderJuke));
+  function setContext(c) {
+    music.context = c;
+    if (settings.mode === "auto") {
+      const wantMenu = c === "menu";
+      if (wantMenu ? music.idx !== 0 : (music.idx <= 0)) playTrack(pickTrack());
+      else { music.audio.loop = wantMenu; if (music.audio.paused) playTrack(music.idx, true); }
+    } else if (music.audio.paused && settings.mode !== "off") playTrack(music.idx < 0 ? pickTrack() : music.idx, true);
+  }
+
+  // ---------- The game button ----------
+  const btn = document.createElement("button");
+  btn.className = "arcade-btn"; btn.type = "button"; btn.setAttribute("aria-label", "Open the secret arcade");
+  btn.innerHTML = `<span class="ab-tag">PLAY</span>${svgArt(ART.pad)}`;
+  document.body.appendChild(btn);
+
+  let hovering = false;
+  btn.addEventListener("pointerenter", () => (hovering = true));
+  btn.addEventListener("pointerleave", () => (hovering = false));
+  function burst(n = 6) {
+    const r = btn.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement("span");
+      const kind = Math.random();
+      if (kind < 0.45) { el.className = "ab-bit"; el.textContent = BITS[Math.floor(Math.random() * BITS.length)]; el.style.fontSize = 14 + Math.random() * 12 + "px"; }
+      else { el.className = "ab-bit " + (kind < 0.75 ? "conf" : "px"); el.style.background = CONFETTI[Math.floor(Math.random() * CONFETTI.length)]; }
+      document.body.appendChild(el);
+      const ang = (-100 - Math.random() * 110) * Math.PI / 180;     // up and to the left, away from the corner
+      const dist = 70 + Math.random() * 120;
+      const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist, spin = (Math.random() - 0.5) * 720;
+      const x0 = cx - 8, y0 = cy - 8;
+      el.animate([
+        { transform: `translate(${x0}px, ${y0}px) scale(.2) rotate(0deg)`, opacity: 0 },
+        { transform: `translate(${x0 + dx * 0.55}px, ${y0 + dy * 0.75}px) scale(1.1) rotate(${spin * 0.5}deg)`, opacity: 1, offset: 0.35 },
+        { transform: `translate(${x0 + dx}px, ${y0 + dy + 70}px) scale(.8) rotate(${spin}deg)`, opacity: 0 }
+      ], { duration: 1300 + Math.random() * 700, easing: "cubic-bezier(.2,.7,.4,1)", delay: i * 45 }).finished.then(() => el.remove());
+    }
+  }
+  if (!reduce) setInterval(() => {
+    if (open || hovering || document.hidden || document.documentElement.classList.contains("is-loading")) return;
+    if (document.querySelector("#lb:not([hidden])")) return;
+    burst(5 + Math.floor(Math.random() * 4));
+  }, 2400);
+
+  // ---------- The arcade screen ----------
+  const root = document.createElement("div");
+  root.id = "arcade"; root.hidden = true;
+  root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Friendship Arcade");
+  root.innerHTML = `
+    <header class="ar-top">
+      <button class="ar-pbtn red" data-ar="exit">&lt; EXIT</button>
+      <div class="ar-logo">FRIENDSHIP <b>ARCADE</b></div>
+      <button class="ar-pbtn pink" data-ar="juke">♪ MUSIC</button>
+    </header>
+    <section class="ar-screen ar-menu" data-screen="menu">
+      <h1 class="ar-title">THE THREE<br>OF US<span>★ ARCADE ★</span></h1>
+      <p class="ar-blink">SELECT A GAME</p>
+      <div class="ar-cards">
+        <button class="ar-card" data-game="runner">${svgArt(ART.runner)}<h3>FRIENDSHIP<br>RUNNER</h3>
+          <p>Run, jump and duck through an endless neon city.</p><span class="hi" data-hi="runner"></span><span class="go">PLAY &gt;</span></button>
+        <button class="ar-card" data-game="shooter">${svgArt(ART.ship)}<h3>FACE<br>INVADERS</h3>
+          <p>Blast waves of our faces from the sky. Grab power-ups!</p><span class="hi" data-hi="shooter"></span><span class="go">PLAY &gt;</span></button>
+      </div>
+      <p class="ar-hint">${isTouch ? "Tap a game to start" : "Mouse, keyboard or touch · ESC to go back"}</p>
+    </section>
+    <section class="ar-screen ar-select" data-screen="select" hidden>
+      <h2 class="ar-h2">PLAYER SELECT</h2>
+      <p class="ar-sub" data-sub></p>
+      <div class="ar-chars">${FRIENDS.map((f, i) => `<button class="ar-char" data-char="${i}" style="--fc:${f.color}"><canvas width="26" height="26"></canvas><b>${f.name.toUpperCase()}</b></button>`).join("")}</div>
+      <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn green" data-ar="start">START &gt;</button></div>
+    </section>
+    <section class="ar-screen ar-stage" data-screen="game" hidden>
+      <div class="ar-canvas-wrap">
+        <canvas></canvas>
+        <button class="ar-pause-btn" data-ar="pause" aria-label="Pause">II</button>
+        <div class="ar-touch"><button data-touch="down">DUCK</button><button data-touch="up">JUMP</button></div>
+        <div class="ar-over" data-over hidden></div>
+      </div>
+    </section>
+    <div class="ar-juke" hidden>
+      <div class="ar-jbox" role="dialog" aria-label="Arcade music">
+        <div class="ar-jhead"><h2>♪ JUKEBOX</h2><button data-ar="jclose" aria-label="Close">✕</button></div>
+        <div class="ar-jnow"><div class="ar-eq"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="ar-marq"><small>NOW PLAYING</small><span data-now></span></div></div>
+        <div class="ar-jctl"><button class="ar-pbtn cyan" data-j="prev" aria-label="Previous">◀◀</button>
+          <button class="ar-pbtn green" data-j="toggle" aria-label="Play or pause">▶</button>
+          <button class="ar-pbtn cyan" data-j="next" aria-label="Next">▶▶</button></div>
+        <p class="ar-jlabel">PLAY MODE</p>
+        <div class="ar-modes" role="radiogroup">
+          <button role="radio" data-jmode="auto"><b>AUTO</b><small>Lounge on menus, random in games</small></button>
+          <button role="radio" data-jmode="loop"><b>LOOP</b><small data-loopname></small></button>
+          <button role="radio" data-jmode="shuffle"><b>SHUFFLE</b><small>All four at random</small></button>
+          <button role="radio" data-jmode="off"><b>OFF</b><small>Silence</small></button>
+        </div>
+        <p class="ar-jlabel">TRACKS</p>
+        <ol class="ar-tracks">${TRACKS.map((t, i) => `<li><button data-jtrack="${i}"><span class="n">${String(i + 1).padStart(2, "0")}</span>
+          <span class="t">${t.title.toUpperCase()}<small>${t.artist}</small></span>${t.menu ? `<span class="tag">MENU</span>` : ""}</button></li>`).join("")}</ol>
+        <p class="ar-jlabel">SOUND</p>
+        <div class="ar-vol"><span class="lbl">MUSIC</span><div class="seg">${Array.from({ length: 10 }, (_, i) => `<button data-jvol="${i + 1}" aria-label="Volume ${i + 1}"></button>`).join("")}</div></div>
+        <div class="ar-vol" style="margin-top:10px"><span class="lbl">SFX</span><button class="ar-toggle" data-j="sfx"></button></div>
+      </div>
+    </div>`;
+  document.body.appendChild(root);
+  const canvas = $(".ar-stage canvas", root), overEl = $("[data-over]", root), juke = $(".ar-juke", root);
+
+  // ---------- Assets: font + face images (loaded the first time the arcade opens) ----------
+  let assets;
+  function loadAssets() {
+    if (assets) return assets;
+    const link = document.createElement("link");
+    link.rel = "stylesheet"; link.href = "https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap";
+    document.head.appendChild(link);
+    const img = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+    assets = Promise.all([
+      Promise.all(FRIENDS.map((f) => Promise.all(f.faces.map(img)))),
+      Promise.race([sleep(3000), new Promise((r) => { link.onload = r; link.onerror = r; })
+        .then(() => document.fonts ? Promise.all([document.fonts.load('16px "Press Start 2P"'), document.fonts.load('20px VT323')]) : 0)]).catch(() => {})
+    ]).then(([faces]) => { FRIENDS.forEach((f, i) => (f.img = faces[i].filter(Boolean))); });
+    return assets;
+  }
+  // A face shrunk to a few pixels then blown up = a chunky retro sprite
+  const faceCache = new Map();
+  function pixelFace(img, px = 24, ring) {
+    const key = img.src + px + (ring || "");
+    if (faceCache.has(key)) return faceCache.get(key);
+    const c = document.createElement("canvas"); c.width = c.height = px;
+    const x = c.getContext("2d");
+    x.imageSmoothingEnabled = true;
+    x.save(); x.beginPath(); x.arc(px / 2, px / 2, px / 2 - (ring ? 1 : 0), 0, Math.PI * 2); x.clip();
+    x.drawImage(img, 0, 0, px, px); x.restore();
+    // crunch colours a little for a retro palette feel
+    // Safari blocks reading pixels when the site is opened straight from a file (file://),
+    // so this colour-crunch step is skipped there instead of crashing the game.
+    try {
+      const d = x.getImageData(0, 0, px, px), a = d.data;
+      for (let i = 0; i < a.length; i += 4) { a[i] = Math.round(a[i] / 32) * 32; a[i + 1] = Math.round(a[i + 1] / 32) * 32; a[i + 2] = Math.round(a[i + 2] / 32) * 32; a[i + 3] = a[i + 3] > 120 ? 255 : 0; }
+      x.putImageData(d, 0, 0);
+    } catch (e) { /* pixels can't be read here: keep the plain (still pixelated) face */ }
+    if (ring) { x.strokeStyle = ring; x.lineWidth = 1; x.beginPath(); x.arc(px / 2, px / 2, px / 2 - 0.5, 0, Math.PI * 2); x.stroke(); }
+    faceCache.set(key, c);
+    return c;
+  }
+
+  // ---------- Screens ----------
+  let open = false, screen = "menu", gameId = null, game = null, charIdx = 0, paused = false, overState = null;
+  function show(name) {
+    screen = name;
+    $$(".ar-screen", root).forEach((s) => {
+      const on = s.dataset.screen === name;
+      s.hidden = !on;
+      if (on) { s.classList.remove("enter"); void s.offsetWidth; s.classList.add("enter"); }
+    });
+    setContext(name === "game" ? "game" : "menu");
+  }
+  function renderHi() { $$("[data-hi]", root).forEach((el) => (el.textContent = `HI-SCORE ${pad(hiScores[el.dataset.hi] || 0)}`)); }
+  function renderChars() {
+    $$(".ar-char", root).forEach((b, i) => {
+      b.classList.toggle("on", i === charIdx);
+      const f = FRIENDS[i], cv = $("canvas", b);
+      if (f.img && f.img[0] && !cv.dataset.done) {
+        const x = cv.getContext("2d"); x.imageSmoothingEnabled = false;
+        x.drawImage(pixelFace(f.img[0], 26), 0, 0); cv.dataset.done = 1;
+      }
+    });
+  }
+  function chooseGame(id) {
+    gameId = id; SFX.select();
+    $("[data-sub]", root).textContent = id === "runner" ? "Who's running today?" : "Who's flying the ship?";
+    renderChars(); show("select");
+  }
+
+  // ---------- Starting / stopping games ----------
+  function fitCanvas() {
+    if (!game) return;
+    const G = window.ARCADE_GAMES[gameId], stage = $(".ar-stage", root);
+    const aw = stage.clientWidth - 28, ah = stage.clientHeight - 28;
+    const s = Math.max(0.2, Math.min(aw / G.w, ah / G.h));
+    canvas.style.width = Math.floor(G.w * s) + "px"; canvas.style.height = Math.floor(G.h * s) + "px";
+  }
+  addEventListener("resize", fitCanvas);
+
+  const api = {
+    SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
+    font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
+    hi: () => hiScores[gameId] || 0,
+    gameOver(score) {
+      const best = hiScores[gameId] || 0, isNew = score > best;
+      if (isNew) { hiScores[gameId] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
+      SFX.over(); overState = "over";
+      showOver(`<h2>GAME OVER</h2><p class="score">SCORE ${pad(score)}</p>${isNew ? `<p class="new">★ NEW HIGH SCORE! ★</p>` : `<p>HI-SCORE ${pad(best)}</p>`}
+        <div class="ar-row"><button class="ar-pbtn green" data-ar="retry">PLAY AGAIN</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`);
+    }
+  };
+  function showOver(html) { overEl.innerHTML = html; overEl.hidden = false; $("button", overEl)?.focus(); }
+  function hideOver() { overEl.hidden = true; overEl.innerHTML = ""; overState = null; }
+
+  async function startGame() {
+    await loadAssets();
+    stopGame();
+    const G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
+    if (!G) return;
+    canvas.width = G.w; canvas.height = G.h;
+    $(".ar-touch", root).classList.toggle("show", gameId === "runner");
+    show("game"); hideOver(); paused = false;
+    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx] }, api));
+    fitCanvas();
+    document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
+    SFX.start();
+    game.start();
+  }
+  function stopGame() { if (game) { game.stop(); game = null; } hideOver(); paused = false; }
+  function setPaused(p) {
+    if (!game || overState === "over" || p === paused) return;
+    paused = p; game.pause(p); SFX.pause();
+    if (p) { overState = "pause"; showOver(`<h2>PAUSED</h2><div class="ar-row"><button class="ar-pbtn green" data-ar="resume">RESUME</button>
+      <button class="ar-pbtn cyan" data-ar="retry">RESTART</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`); }
+    else { hideOver(); document.activeElement?.blur?.(); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "game") setPaused(true); });
+
+  // ---------- Open / close (a circle grows out of the button, like the theme switch) ----------
+  function circle(open) {
+    const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const kf = [{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${rad}px at ${x}px ${y}px)` }];
+    return root.animate(open ? kf : kf.reverse(), { duration: reduce ? 1 : open ? 750 : 550, easing: "cubic-bezier(.77,0,.18,1)", fill: "both" }).finished;
+  }
+  async function openArcade() {
+    if (open) return;
+    open = true; audioCtx(); loadAssets();
+    window.BGM?.duck(true, "arcade");                      // the site's music steps aside
+    document.documentElement.classList.add("arcade-open");
+    root.hidden = false; renderHi(); renderJuke();
+    show("menu");
+    await circle(true);
+    $(".ar-card", root)?.focus({ preventScroll: true });
+  }
+  async function closeArcade() {
+    if (!open) return;
+    stopGame(); closeJuke(true);
+    mFade(0, 450, () => music.audio.pause());
+    open = false;
+    await circle(false);
+    root.hidden = true;
+    document.documentElement.classList.remove("arcade-open");
+    window.BGM?.duck(false, "arcade");
+    btn.focus({ preventScroll: true });
+  }
+  btn.addEventListener("click", openArcade);
+
+  // ---------- Jukebox ----------
+  function openJuke() { juke.classList.remove("closing"); juke.hidden = false; renderJuke(); if (game && !paused) setPaused(true); }
+  function closeJuke(now) {
+    if (juke.hidden) return;
+    if (now || reduce) { juke.hidden = true; return; }
+    juke.classList.add("closing"); setTimeout(() => { juke.hidden = true; juke.classList.remove("closing"); }, 300);
+  }
+  function renderJuke() {
+    const a = music.audio, playing = !a.paused && settings.mode !== "off";
+    juke.classList.toggle("playing", playing);
+    const t = TRACKS[music.idx] || TRACKS[0];
+    $("[data-now]", juke).textContent = settings.mode === "off" ? "MUSIC IS OFF" : `${t.title.toUpperCase()} · ${t.artist.toUpperCase()}`;
+    $('[data-j="toggle"]', juke).textContent = playing ? "❚❚" : "▶";
+    $("[data-loopname]", juke).textContent = `Repeat "${TRACKS[settings.loopIdx].title}"`;
+    $$("[data-jmode]", juke).forEach((b) => b.setAttribute("aria-checked", b.dataset.jmode === settings.mode));
+    $$("[data-jtrack]", juke).forEach((b) => b.classList.toggle("on", +b.dataset.jtrack === music.idx && settings.mode !== "off"));
+    $$("[data-jvol]", juke).forEach((b) => b.classList.toggle("on", +b.dataset.jvol <= settings.vol));
+    const sfx = $('[data-j="sfx"]', juke); sfx.textContent = settings.sfx ? "ON" : "OFF"; sfx.setAttribute("aria-pressed", settings.sfx);
+  }
+
+  // ---------- Clicks inside the arcade ----------
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const card = t.closest("[data-game]"); if (card) return chooseGame(card.dataset.game);
+    const ch = t.closest("[data-char]");
+    if (ch) { const i = +ch.dataset.char; if (i === charIdx) return startGame(); charIdx = i; SFX.select(); return renderChars(); }
+    const a = t.closest("[data-ar]")?.dataset.ar;
+    if (a === "exit") return closeArcade();
+    if (a === "juke") return openJuke();
+    if (a === "jclose") return closeJuke();
+    if (a === "menu" || a === "tomenu") { stopGame(); SFX.select(); return show("menu"), renderHi(); }
+    if (a === "start" || a === "retry") return startGame();
+    if (a === "pause") return setPaused(!paused);
+    if (a === "resume") return setPaused(false);
+    if (t === juke) return closeJuke();
+    const j = t.closest("[data-j]")?.dataset.j;
+    if (j === "toggle") { if (!music.audio.paused) { mFade(0, 300, () => music.audio.pause()); } else { if (settings.mode === "off") settings.mode = "auto"; saveSettings(); playTrack(music.idx < 0 ? pickTrack() : music.idx, true); } return; }
+    if (j === "next" || j === "prev") {
+      if (settings.mode === "off") settings.mode = "auto";
+      let i = j === "next" ? pickTrack() : (music.idx - 1 + TRACKS.length) % TRACKS.length;
+      if (settings.mode === "loop") { i = (music.idx + (j === "next" ? 1 : -1) + TRACKS.length) % TRACKS.length; settings.loopIdx = i; }
+      saveSettings(); return playTrack(i, true);
+    }
+    if (j === "sfx") { settings.sfx = !settings.sfx; saveSettings(); renderJuke(); return SFX.select(); }
+    const m = t.closest("[data-jmode]")?.dataset.jmode;
+    if (m) {
+      settings.mode = m; if (m === "loop") settings.loopIdx = Math.max(0, music.idx); saveSettings(); SFX.select();
+      if (m === "off") { mFade(0, 400, () => music.audio.pause()); return renderJuke(); }
+      music.audio.loop = m === "loop" || (m === "auto" && music.context === "menu");
+      return playTrack(m === "loop" ? settings.loopIdx : pickTrack(), m !== "loop" || music.idx !== settings.loopIdx);
+    }
+    const tr = t.closest("[data-jtrack]");
+    if (tr) { const i = +tr.dataset.jtrack; if (settings.mode === "off") settings.mode = "auto"; if (settings.mode === "loop") settings.loopIdx = i; saveSettings(); return playTrack(i, true); }
+    const v = t.closest("[data-jvol]");
+    if (v) { settings.vol = +v.dataset.jvol; saveSettings(); clearInterval(music.fade); music.audio.volume = volume(); renderJuke(); return SFX.select(); }
+  });
+
+  // Keyboard: ESC steps back, P pauses, arrows/enter on the menus
+  addEventListener("keydown", (e) => {
+    if (!open) return;
+    const k = e.key;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k) && screen === "game") e.preventDefault();
+    if (k === "Escape") {
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (!juke.hidden) return closeJuke();
+      if (screen === "game") return overState === "over" ? (stopGame(), show("menu"), renderHi()) : setPaused(!paused);
+      if (screen === "select") return show("menu");
+      return closeArcade();
+    }
+    if ((k === "p" || k === "P") && screen === "game") return setPaused(!paused);
+    if (screen === "select") {
+      if (k === "ArrowLeft" || k === "ArrowRight") { charIdx = (charIdx + (k === "ArrowRight" ? 1 : -1) + FRIENDS.length) % FRIENDS.length; SFX.select(); renderChars(); $$(".ar-char", root)[charIdx].focus(); }
+      if (k === "Enter" && !e.target.closest?.("button")) startGame();
+    }
+  }, true);
+
+  // Touch buttons for the runner are forwarded as key presses
+  $$("[data-touch]", root).forEach((b) => {
+    const key = b.dataset.touch === "up" ? "ArrowUp" : "ArrowDown";
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); dispatchEvent(new KeyboardEvent("keydown", { key })); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => b.addEventListener(t, () => dispatchEvent(new KeyboardEvent("keyup", { key }))));
+  });
+
+  window.ARCADE = { open: openArcade, close: closeArcade };
+})();
