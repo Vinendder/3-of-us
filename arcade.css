@@ -197,3 +197,106 @@ html.arcade-open, html.arcade-open body { overflow: hidden; }
   .ar-modes { grid-template-columns: 1fr; }
   .ar-top .ar-pbtn { padding: 11px 10px 9px; font-size: 9px; }
 }
+
+/* Pilot stats on the player select (Face Invaders) */
+.ar-stats { width: 100%; display: grid; gap: 4px; margin-top: 2px; }
+.ar-stats .st { display: flex; align-items: center; gap: 6px; }
+.ar-stats span { width: 34px; text-align: left; font: 6px var(--ar-pixel); letter-spacing: .04em; }
+.ar-stats i { display: flex; gap: 2px; }
+.ar-stats u { width: 7px; height: 8px; background: rgba(255,255,255,.15); text-decoration: none; }
+.ar-stats u.on { background: var(--ar-yellow); }
+.ar-char.on .ar-stats u, .ar-char:hover .ar-stats u { background: rgba(11,16,51,.25); }
+.ar-char.on .ar-stats u.on, .ar-char:hover .ar-stats u.on { background: var(--ar-navy); }
+.ar-stats .ab { margin-top: 4px; font: 6px var(--ar-pixel); opacity: .75; }
+@media (max-width: 680px) { .ar-stats u { width: 5px; } .ar-stats span { width: 28px; } }
+
+/* Screen orientation choice (player select) */
+.ar-orient { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.ar-orient[hidden] { display: none; }
+.ar-orient span { font: 8px var(--ar-pixel); color: #8d96c9; letter-spacing: .14em; }
+.ar-orient button { border: 0; padding: 9px 12px 8px; font-size: 9px !important; background: #0e1440; box-shadow: 0 0 0 3px #4b5490; }
+.ar-orient [aria-pressed="true"] { background: var(--ar-cyan); color: var(--ar-navy); box-shadow: 0 0 0 3px var(--ar-cyan); }
+
+/* BOOST button (one button sits on the right, above the HUD strip) */
+.ar-touch .col { display: flex; flex-direction: column-reverse; gap: 12px; align-items: center; }
+.ar-touch button { display: grid; place-content: center; gap: 4px; }
+.ar-touch button b { font: inherit; } .ar-touch button small { font: 7px var(--ar-pixel); opacity: .85; }
+/* the shooter's buttons sit above its HUD strip */
+.ar-touch:has([data-key="Shift"]) { bottom: 9%; }
+.ar-land .ar-touch:has([data-key="Shift"]) { bottom: 14%; }
+/* ability buttons: purple when out, dim on cooldown, white pulse when ready, red glow when the barrage can fire */
+.ar-touch button.ab { width: 78px; height: 78px; font-size: 7px !important; line-height: 1.3; }
+.ar-touch button.ab b { max-width: 64px; text-align: center; }
+.ar-touch button.cooldown { opacity: .45; }
+.ar-touch button.active { background: rgba(177, 140, 255, .45); box-shadow: 0 0 0 3px #b18cff; }
+.ar-touch button.ready { box-shadow: 0 0 0 3px #fff, 0 0 22px rgba(255,255,255,.55); }
+.ar-touch button.glow { background: rgba(255, 59, 59, .5); box-shadow: 0 0 0 3px var(--ar-red), 0 0 26px rgba(255,59,59,.85); }
+@media (prefers-reduced-motion: no-preference) {
+  .ar-touch button.ready, .ar-touch button.glow { animation: abPulse .9s steps(3) infinite; }
+  @keyframes abPulse { 50% { transform: scale(1.08); } }
+}
+.ar-touch button.down { background: rgba(51, 225, 255, .55); box-shadow: 0 0 0 3px var(--ar-cyan), 0 0 24px rgba(51,225,255,.6); }
+
+/* "Turn your phone" notice for landscape mode */
+.ar-rotate { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; background: rgba(6, 9, 32, .94); }
+.ar-rotate[hidden] { display: none; }
+.ar-rotate b { font: 46px var(--ar-pixel); color: var(--ar-yellow); }
+.ar-rotate span { font: 11px/1.6 var(--ar-pixel); color: #fff; }
+.ar-rotate small { font: 20px var(--ar-text); color: #8d96c9; }
+@media (prefers-reduced-motion: no-preference) { .ar-rotate b { animation: arTurn 1.6s steps(8) infinite; } @keyframes arTurn { 50% { transform: rotate(90deg); } } }
+
+/* Permanent upgrade picker (every 5 waves) */
+.ar-upgs { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; max-width: 560px; }
+.ar-upg { --bc: var(--uc); position: relative; width: 160px; display: grid; justify-items: center; gap: 8px; padding: 16px 10px 12px; border: 0; color: #fff; text-align: center;
+  background: #0e1440; box-shadow: 0 -3px 0 0 var(--bc), 0 3px 0 0 var(--bc), -3px 0 0 0 var(--bc), 3px 0 0 0 var(--bc), 6px 7px 0 0 rgba(0,0,0,.5);
+  transition: transform .15s steps(3), background .15s; }
+.ar-upg:hover, .ar-upg:focus-visible { transform: translateY(-5px); background: #1b2160; outline: none; }
+.ar-upg .k { position: absolute; top: 6px; left: 8px; font: 7px var(--ar-pixel); color: #8d96c9; }
+.ar-upg b { font: 9px/1.4 var(--ar-pixel); color: var(--uc); }
+.ar-upg small { font: 19px/1 var(--ar-text); color: #c9cff5; }
+.ar-upg .lv { display: flex; gap: 3px; }
+.ar-upg .lv u { width: 10px; height: 8px; background: #262d66; text-decoration: none; }
+.ar-upg .lv u.on { background: var(--uc); }
+.ar-upg .lv u.new { background: #fff; animation: arBlink 0.6s steps(2) infinite; }
+.ar-buzznote { font: 17px var(--ar-text); color: #8d96c9; }
+
+/* Landscape on short (phone) screens: slimmer top bar so the game gets the room */
+@media (max-height: 520px) {
+  .ar-top { padding: 6px 12px 4px; }
+  .ar-top .ar-pbtn { padding: 8px 8px 6px; font-size: 8px; }
+  .ar-logo { display: none; }
+  .ar-stage { padding: 0 6px 6px; }
+  .ar-upg { width: 140px; padding: 12px 8px 10px; }
+}
+
+/* Fixed joystick (phones, Face Invaders) */
+.ar-stick { pointer-events: auto; position: relative; width: 128px; height: 128px; border-radius: 50%; touch-action: none;
+  background: radial-gradient(circle, rgba(255,255,255,.08) 0 55%, rgba(255,255,255,.14) 56% 100%); box-shadow: 0 0 0 3px rgba(255,255,255,.4); }
+.ar-stick::before, .ar-stick::after { content: ""; position: absolute; left: 50%; top: 50%; background: rgba(255,255,255,.18); transform: translate(-50%, -50%); }
+.ar-stick::before { width: 70%; height: 2px; } .ar-stick::after { width: 2px; height: 70%; }
+.ar-stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; z-index: 1;
+  background: radial-gradient(circle at 35% 30%, #fff, #c9cff5 40%, #4b5490); box-shadow: 0 0 0 3px rgba(11,16,51,.6), 0 4px 10px rgba(0,0,0,.5); }
+.ar-stick.on { box-shadow: 0 0 0 3px var(--ar-cyan), 0 0 22px rgba(51,225,255,.45); }
+.ar-stick.on i { transition: none; }
+.ar-stick:not(.on) i { transition: transform .15s ease-out; }
+/* the ability buttons sit in a 2-column grid on the right; BOOST is the big one */
+.ar-touch .col.grid { display: grid; grid-template-columns: auto auto auto; gap: 10px; align-items: center; justify-items: center; }
+.ar-touch .col.grid button.big { grid-column: 3; grid-row: 1 / span 2; }
+.ar-touch button.big { width: 92px; height: 92px; font-size: 11px !important; }
+.ar-touch .col.grid button.ab { width: 66px; height: 66px; font-size: 6px !important; }
+.ar-touch button.atk { background: rgba(255, 40, 40, .4); box-shadow: 0 0 0 3px #ff3b3b, 0 0 18px rgba(255,59,59,.6); }
+.ar-touch button.def { background: rgba(91, 124, 255, .4); box-shadow: 0 0 0 3px #5b7cff, 0 0 18px rgba(91,124,255,.6); }
+@media (max-width: 480px) {          /* phones held upright: smaller controls so they fit */
+  .ar-touch { padding: 8px; }
+  .ar-stick { width: 100px; height: 100px; }
+  .ar-stick i { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .ar-touch button.big { width: 68px; height: 68px; font-size: 8px !important; }
+  .ar-touch .col.grid button.ab { width: 52px; height: 52px; font-size: 5px !important; }
+  .ar-touch .col.grid { gap: 6px; }
+}
+@media (max-height: 520px) {
+  .ar-stick { width: 108px; height: 108px; }
+  .ar-touch button.big { width: 78px; height: 78px; }
+  .ar-touch .col.grid button.ab { width: 56px; height: 56px; }
+  .ar-touch .col.grid { gap: 7px; }
+}

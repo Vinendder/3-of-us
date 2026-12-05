@@ -221,6 +221,7 @@ details[open] summary { margin-bottom:.8rem; }
 /* The whole heading is calligraphic. Like the capital, it gets extra padding cancelled by
    negative margins so the script's long loops always have room (Safari clips ink at the box). */
 .sw-rest { position: relative; display: inline-block; min-width: 0; font: 400 1.3em/1.05 var(--script);
+  text-align: left;   /* when a heading wraps on phones, its first line stays snug against the capital */
   padding: .35em .45em .3em; margin: -.35em -.45em -.3em; }
 h1.sw .sw-rest::after, .tog .sw .sw-rest::after { content: ""; position: absolute; left: .45em; right: .45em; bottom: .12em; height: max(2px, .03em);
   background: currentColor; transform: scaleX(0); transform-origin: center; }

@@ -88,7 +88,7 @@
       // ---- Update ----
       function hurt() {
         if (S.inv > 0 || S.dead) return;
-        S.lives--; S.inv = 1.6; S.shake = 0.35; SFX.hurt();
+        S.lives--; S.inv = 1.6; S.shake = 0.35; SFX.hurt(); api.haptic && api.haptic(S.lives <= 1 ? "boss" : "hit");
         burst(PX, S.y - 30, ["#ff3b3b", "#ffd23f", "#fff"], 16, 300);
         if (S.lives <= 0) { S.dead = 0.001; S.vy = -700; S.onGround = false; }
       }
@@ -308,7 +308,7 @@
       }
 
       function frame(now) {
-        const dt = Math.min(0.05, (now - last) / 1000); last = now;
+        const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // never a negative step
         if (!paused && running) update(dt);
         draw();
         if (running || (S.dead && !S.over)) raf = requestAnimationFrame(frame);

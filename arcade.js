@@ -31,7 +31,8 @@
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true }, store.get("friends-arcade", {}));
+  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true,
+    orient: isTouch && innerWidth > innerHeight ? "landscape" : "portrait" }, store.get("friends-arcade", {}));
   const saveSettings = () => store.set("friends-arcade", settings);
   const hiScores = store.get("friends-arcade-hi", {});
   const pad = (n, l = 6) => String(Math.max(0, Math.floor(n))).padStart(l, "0");
@@ -98,6 +99,66 @@
     warn: () => notes([880, 660, 880, 660], { type: "square", gap: 0.18, dur: 0.15, vol: 0.06 }),
     pause: () => tone({ f: 440, f2: 660, dur: 0.08, vol: 0.06 })
   };
+
+  // ---------- Recorded sound effects (in media/arcade/sfx) ----------
+  // Each name can list several files; one is picked at random each time.
+  // vol = loudness (0-1), gap = shortest time between two plays (stops pile-ups), voices = how many can overlap.
+  const SOUNDS = {
+    explode:     { files: ["media/arcade/sfx/explode-1.mp3"], vol: 0.5,  gap: 0.07, voices: 6 },   // aircraft / face enemies blowing up (underwater boom)
+    bossExplode: { files: ["media/arcade/sfx/explode-2.mp3"], vol: 0.9,  gap: 0.3,  voices: 3 },   // bosses only
+    armHit:      { files: ["media/arcade/sfx/arm-hit-1.mp3", "media/arcade/sfx/arm-hit-2.mp3"], vol: 0.75, gap: 0.06, voices: 6 },   // robot gauntlets hitting
+    missileHit:  { files: ["media/arcade/sfx/missile-hit.mp3"],      vol: 0.4,  gap: 0.05, voices: 8 },
+    launch:      { files: ["media/arcade/sfx/launch-sequence.mp3"],  vol: 0.95, gap: 0,    voices: 1 },   // before the missile barrage
+    missileFire: { files: ["media/arcade/sfx/missile-fire.mp3"],     vol: 0.32, gap: 0.03, voices: 10 }   // every single missile
+  };
+  const soundPools = {}, soundLast = {};
+  function preloadSounds() {
+    for (const k in SOUNDS) SOUNDS[k].files.forEach((src) => {
+      if (soundPools[src]) return;
+      soundPools[src] = { i: 0, list: Array.from({ length: SOUNDS[k].voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) };
+    });
+  }
+  // returns false when it couldn't play, so the game can fall back to a synth sound
+  function sound(key, volume = 1) {
+    const S = SOUNDS[key];
+    if (!S || !settings.sfx) return !!S;
+    const now = performance.now() / 1000;
+    if (now - (soundLast[key] || 0) < S.gap) return true;
+    soundLast[key] = now;
+    preloadSounds();
+    const pool = soundPools[S.files[Math.floor(Math.random() * S.files.length)]];
+    const a = pool.list[pool.i++ % pool.list.length];
+    try { a.currentTime = 0; a.volume = Math.min(1, S.vol * volume); a.play().catch(() => {}); } catch (e) { return false; }
+    return true;
+  }
+  function stopSound(key) {
+    const S = SOUNDS[key]; if (!S) return;
+    S.files.forEach((src) => soundPools[src] && soundPools[src].list.forEach((a) => { try { a.pause(); } catch (e) {} }));
+  }
+
+  // ---------- Haptics (phone buzz) ----------
+  // Android: real vibration. iPhone (iOS 18+): Safari has no vibration API, so we tap a hidden
+  // "switch" checkbox, which makes iOS play its own light haptic tick.
+  const BUZZ = { kill: 12, pick: 25, hit: [55, 35, 55], boss: [90, 40, 160] };
+  let hapticEl, lastBuzz = 0;
+  function haptic(kind) {
+    if (!settings.haptics || !isTouch) return;
+    const now = performance.now();
+    if (now - lastBuzz < (kind === "kill" ? 70 : 30)) return;
+    lastBuzz = now;
+    try {
+      if (navigator.vibrate) { navigator.vibrate(BUZZ[kind] || 15); return; }
+      if (!hapticEl) {
+        hapticEl = document.createElement("label");
+        hapticEl.setAttribute("aria-hidden", "true");
+        hapticEl.style.cssText = "position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+        const box = document.createElement("input"); box.type = "checkbox"; box.setAttribute("switch", ""); box.tabIndex = -1;
+        hapticEl.appendChild(box); document.body.appendChild(hapticEl);
+      }
+      hapticEl.click();
+      if (kind === "hit" || kind === "boss") setTimeout(() => hapticEl.click(), 90);
+    } catch (e) { /* no haptics here: fine */ }
+  }
 
   // ---------- Arcade music (separate from the site's music, which steps aside) ----------
   const music = { audio: new Audio(), idx: -1, context: "menu", fade: null, history: [] };
@@ -200,14 +261,16 @@
     <section class="ar-screen ar-select" data-screen="select" hidden>
       <h2 class="ar-h2">PLAYER SELECT</h2>
       <p class="ar-sub" data-sub></p>
-      <div class="ar-chars">${FRIENDS.map((f, i) => `<button class="ar-char" data-char="${i}" style="--fc:${f.color}"><canvas width="26" height="26"></canvas><b>${f.name.toUpperCase()}</b></button>`).join("")}</div>
+      <div class="ar-chars">${FRIENDS.map((f, i) => `<button class="ar-char" data-char="${i}" style="--fc:${f.color}"><canvas width="26" height="26"></canvas><b>${f.name.toUpperCase()}</b><div class="ar-stats" hidden></div></button>`).join("")}</div>
+      <div class="ar-orient" hidden><span>SCREEN</span><button data-orient="portrait">PORTRAIT</button><button data-orient="landscape">LANDSCAPE</button></div>
       <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn green" data-ar="start">START &gt;</button></div>
     </section>
     <section class="ar-screen ar-stage" data-screen="game" hidden>
       <div class="ar-canvas-wrap">
         <canvas></canvas>
         <button class="ar-pause-btn" data-ar="pause" aria-label="Pause">II</button>
-        <div class="ar-touch"><button data-touch="down">DUCK</button><button data-touch="up">JUMP</button></div>
+        <div class="ar-touch"></div>
+        <div class="ar-rotate" hidden><b>↻</b><span>TURN YOUR PHONE SIDEWAYS</span><small>or switch to PORTRAIT on the player select</small></div>
         <div class="ar-over" data-over hidden></div>
       </div>
     </section>
@@ -232,6 +295,7 @@
         <p class="ar-jlabel">SOUND</p>
         <div class="ar-vol"><span class="lbl">MUSIC</span><div class="seg">${Array.from({ length: 10 }, (_, i) => `<button data-jvol="${i + 1}" aria-label="Volume ${i + 1}"></button>`).join("")}</div></div>
         <div class="ar-vol" style="margin-top:10px"><span class="lbl">SFX</span><button class="ar-toggle" data-j="sfx"></button></div>
+        <div class="ar-vol" style="margin-top:10px"><span class="lbl">BUZZ</span><button class="ar-toggle" data-j="haptics"></button><small class="ar-buzznote">phone vibration on hits &amp; kills</small></div>
       </div>
     </div>`;
   document.body.appendChild(root);
@@ -276,8 +340,7 @@
   }
 
   // ---------- Screens ----------
-  let open = false, screen = "menu", gameId = null, game = null, charIdx = 0, paused = false, overState = null;
-  function show(name) {
+  let open = false, screen = "menu", gameId = null, game = null, charIdx = 0, paused = false, overState = null;  function show(name) {
     screen = name;
     $$(".ar-screen", root).forEach((s) => {
       const on = s.dataset.screen === name;
@@ -297,19 +360,41 @@
       }
     });
   }
+  // Shooter pilots: show each friend's stats (they're edited at the top of arcade-shooter.js)
+  function renderStats() {
+    const G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
+    $$(".ar-char", root).forEach((b, i) => {
+      const box = $(".ar-stats", b), st = G && G.PILOTS && G.PILOTS[FRIENDS[i].key];
+      box.hidden = !st;
+      if (!st) return;
+      const row = (l, v) => `<div class="st"><span>${l}</span><i>${Array.from({ length: 10 }, (_, k) => `<u class="${k < v ? "on" : ""}"></u>`).join("")}</i></div>`;
+      box.innerHTML = row("ATK", st.attack) + row("HP", st.health) + row("SPD", st.speed) + row("BST", st.boost ?? st.fuel) + row("ACC", st.accuracy)
+        + `<div class="ab">ABILITY: ${st.ability ? ((G.ABILITIES && G.ABILITIES[st.ability] && G.ABILITIES[st.ability].name) || String(st.ability)).toUpperCase() : "SOON"}</div>`;
+    });
+  }
+  function renderOrient() {
+    const box = $(".ar-orient", root), G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
+    box.hidden = !(G && G.dims);
+    $$("[data-orient]", box).forEach((b) => b.setAttribute("aria-pressed", b.dataset.orient === settings.orient));
+  }
   function chooseGame(id) {
     gameId = id; SFX.select();
     $("[data-sub]", root).textContent = id === "runner" ? "Who's running today?" : "Who's flying the ship?";
-    renderChars(); show("select");
+    renderChars(); renderStats(); renderOrient(); show("select");
   }
 
   // ---------- Starting / stopping games ----------
+  let dims = { w: 960, h: 540 }, landscape = false;
   function fitCanvas() {
     if (!game) return;
-    const G = window.ARCADE_GAMES[gameId], stage = $(".ar-stage", root);
+    const stage = $(".ar-stage", root);
     const aw = stage.clientWidth - 28, ah = stage.clientHeight - 28;
-    const s = Math.max(0.2, Math.min(aw / G.w, ah / G.h));
-    canvas.style.width = Math.floor(G.w * s) + "px"; canvas.style.height = Math.floor(G.h * s) + "px";
+    const s = Math.max(0.2, Math.min(aw / dims.w, ah / dims.h));
+    canvas.style.width = Math.floor(dims.w * s) + "px"; canvas.style.height = Math.floor(dims.h * s) + "px";
+    // landscape game on a phone held upright: ask them to turn it (and pause meanwhile)
+    const sideways = landscape && isTouch && innerHeight > innerWidth;
+    $(".ar-rotate", root).hidden = !sideways;
+    if (sideways && !paused && overState !== "over" && overState !== "choose") setPaused(true);
   }
   addEventListener("resize", fitCanvas);
 
@@ -317,36 +402,80 @@
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
     hi: () => hiScores[gameId] || 0,
-    gameOver(score) {
+    haptic, sound, stopSound,
+    // a spoken / sampled clip (e.g. an ability shout); the music dips under it
+    voice(src) {
+      if (!settings.sfx) return;
+      try {
+        const a = new Audio(src); a.volume = 1;
+        if (!music.audio.paused) mFade(volume() * 0.25, 200);
+        a.onended = () => { if (!music.audio.paused) mFade(volume(), 600); };
+        a.play().catch(() => {});
+      } catch (e) {}
+    },
+    // updates an on-screen button (cooldown seconds, READY, glowing)
+    button(key, st) {
+      const b = $(`.ar-touch [data-key="${key}"]`, root); if (!b) return;
+      const s = $("small", b), text = String(st.text ?? "");
+      if (s.textContent !== text) s.textContent = text;
+      if (st.label != null) { const l = $("b", b); if (l.textContent !== st.label) l.textContent = st.label; }
+      ["ready", "cooldown", "active", "glow", "atk", "def"].forEach((c) => b.classList.toggle(c, st.cls === c));
+    },
+    // shows 3 upgrade cards and resolves with the picked id
+    choose({ title, sub, cards }) {
+      overState = "choose";
+      showOver(`<h2>${title}</h2><p>${sub}</p><div class="ar-upgs">${cards.map((c, i) => `<button class="ar-upg" data-upg="${c.id}" style="--uc:${c.color}">
+        <span class="k">${i + 1}</span><b>${c.name}</b><small>${c.desc}</small><span class="lv">${Array.from({ length: c.max }, (_, n) => `<u class="${n < c.level ? "on" : n === c.level ? "new" : ""}"></u>`).join("")}</span></button>`).join("")}</div>`);
+      SFX.power(); haptic("pick");
+      return new Promise((res) => { chooseDone = (id) => { hideOver(); document.activeElement?.blur?.(); res(id); }; });
+    },
+    gameOver(score, note) {
       const best = hiScores[gameId] || 0, isNew = score > best;
       if (isNew) { hiScores[gameId] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
       SFX.over(); overState = "over";
-      showOver(`<h2>GAME OVER</h2><p class="score">SCORE ${pad(score)}</p>${isNew ? `<p class="new">★ NEW HIGH SCORE! ★</p>` : `<p>HI-SCORE ${pad(best)}</p>`}
+      showOver(`<h2>GAME OVER</h2><p class="score">SCORE ${pad(score)}</p>${note ? `<p>${note}</p>` : ""}${isNew ? `<p class="new">★ NEW HIGH SCORE! ★</p>` : `<p>HI-SCORE ${pad(best)}</p>`}
         <div class="ar-row"><button class="ar-pbtn green" data-ar="retry">PLAY AGAIN</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`);
     }
   };
   function showOver(html) { overEl.innerHTML = html; overEl.hidden = false; $("button", overEl)?.focus(); }
   function hideOver() { overEl.hidden = true; overEl.innerHTML = ""; overState = null; }
+  let chooseDone = null;
 
   async function startGame() {
     await loadAssets();
     stopGame();
     const G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
     if (!G) return;
-    canvas.width = G.w; canvas.height = G.h;
-    $(".ar-touch", root).classList.toggle("show", gameId === "runner");
-    show("game"); hideOver(); paused = false;
-    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx] }, api));
-    fitCanvas();
+    landscape = !!G.dims && settings.orient === "landscape";
+    dims = G.dims ? G.dims({ landscape }) : { w: G.w, h: G.h };
+    canvas.width = dims.w; canvas.height = dims.h;
+    const pads = (G.touchFor && G.touchFor(FRIENDS[charIdx])) || G.touch || [{ key: "ArrowDown", label: "DUCK", side: "left" }, { key: "ArrowUp", label: "JUMP", side: "right" }];
+    const tbox = $(".ar-touch", root), col = (side) => pads.filter((b) => b.side === side)
+      .map((b) => b.stick ? `<div class="ar-stick" aria-label="Joystick"><i></i></div>`
+        : `<button data-key="${b.key}" class="${b.big ? "big" : b.key.length === 1 || b.key === "Stance" ? "ab" : ""}"><b>${b.label}</b><small></small></button>`).join("");
+    const many = pads.filter((b) => b.side === "right").length > 2;
+    tbox.innerHTML = `<div class="col">${col("left")}</div><div class="col${many ? " grid" : ""}">${col("right")}</div>`;
+    tbox.classList.add("show"); tbox.classList.toggle("single", pads.length === 1);
+    stick.x = stick.y = 0; stick.active = false;
+    root.classList.toggle("ar-land", landscape);
+    if (landscape && isTouch) {             // Android can lock the screen sideways in fullscreen; iPhone shows the "turn" notice
+      try { root.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch (e) {}
+    }
+    show("game"); hideOver(); paused = false; chooseDone = null;
+    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, stick: G.joystick && isTouch ? stick : null }, api));    fitCanvas();
     document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
     SFX.start();
     game.start();
   }
-  function stopGame() { if (game) { game.stop(); game = null; } hideOver(); paused = false; }
+  function stopGame() {
+    if (game) { game.stop(); game = null; }
+    hideOver(); paused = false; chooseDone = null;
+    $(".ar-rotate", root).hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }
   function setPaused(p) {
-    if (!game || overState === "over" || p === paused) return;
-    paused = p; game.pause(p); SFX.pause();
-    if (p) { overState = "pause"; showOver(`<h2>PAUSED</h2><div class="ar-row"><button class="ar-pbtn green" data-ar="resume">RESUME</button>
+    if (!game || overState === "over" || overState === "choose" || p === paused) return;
+    paused = p; game.pause(p); SFX.pause();    if (p) { overState = "pause"; showOver(`<h2>PAUSED</h2><div class="ar-row"><button class="ar-pbtn green" data-ar="resume">RESUME</button>
       <button class="ar-pbtn cyan" data-ar="retry">RESTART</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`); }
     else { hideOver(); document.activeElement?.blur?.(); }
   }
@@ -361,7 +490,7 @@
   }
   async function openArcade() {
     if (open) return;
-    open = true; audioCtx(); loadAssets();
+    open = true; audioCtx(); loadAssets(); preloadSounds();
     window.BGM?.duck(true, "arcade");                      // the site's music steps aside
     document.documentElement.classList.add("arcade-open");
     root.hidden = false; renderHi(); renderJuke();
@@ -400,6 +529,7 @@
     $$("[data-jtrack]", juke).forEach((b) => b.classList.toggle("on", +b.dataset.jtrack === music.idx && settings.mode !== "off"));
     $$("[data-jvol]", juke).forEach((b) => b.classList.toggle("on", +b.dataset.jvol <= settings.vol));
     const sfx = $('[data-j="sfx"]', juke); sfx.textContent = settings.sfx ? "ON" : "OFF"; sfx.setAttribute("aria-pressed", settings.sfx);
+    const hp = $('[data-j="haptics"]', juke); hp.textContent = settings.haptics ? "ON" : "OFF"; hp.setAttribute("aria-pressed", settings.haptics);
   }
 
   // ---------- Clicks inside the arcade ----------
@@ -426,6 +556,11 @@
       saveSettings(); return playTrack(i, true);
     }
     if (j === "sfx") { settings.sfx = !settings.sfx; saveSettings(); renderJuke(); return SFX.select(); }
+    if (j === "haptics") { settings.haptics = !settings.haptics; saveSettings(); renderJuke(); haptic("pick"); return SFX.select(); }
+    const o = t.closest("[data-orient]")?.dataset.orient;
+    if (o) { settings.orient = o; saveSettings(); SFX.select(); return renderOrient(); }
+    const up = t.closest("[data-upg]");
+    if (up && chooseDone) { const f = chooseDone; chooseDone = null; return f(up.dataset.upg); }
     const m = t.closest("[data-jmode]")?.dataset.jmode;
     if (m) {
       settings.mode = m; if (m === "loop") settings.loopIdx = Math.max(0, music.idx); saveSettings(); SFX.select();
@@ -444,6 +579,12 @@
     if (!open) return;
     const k = e.key;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k) && screen === "game") e.preventDefault();
+    if (overState === "choose") {
+      const card = $$(".ar-upg", overEl)[+k - 1];
+      if (card) { e.preventDefault(); card.click(); }
+      if (k === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); }
+      return;
+    }
     if (k === "Escape") {
       e.stopImmediatePropagation(); e.preventDefault();
       if (!juke.hidden) return closeJuke();
@@ -458,12 +599,42 @@
     }
   }, true);
 
-  // Touch buttons for the runner are forwarded as key presses
-  $$("[data-touch]", root).forEach((b) => {
-    const key = b.dataset.touch === "up" ? "ArrowUp" : "ArrowDown";
-    b.addEventListener("pointerdown", (e) => { e.preventDefault(); dispatchEvent(new KeyboardEvent("keydown", { key })); });
-    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => b.addEventListener(t, () => dispatchEvent(new KeyboardEvent("keyup", { key }))));
+  // ---------- Fixed joystick (phones): drag the knob; the game reads stick.x / stick.y (-1..1) ----------
+  const stick = { x: 0, y: 0, active: false, id: null };
+  function stickMove(e) {
+    const base = $(".ar-stick", root); if (!base) return;
+    const r = base.getBoundingClientRect(), R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+    const l = Math.hypot(dx, dy), max = R * 0.62;
+    if (l > max) { dx *= max / l; dy *= max / l; }
+    stick.x = dx / max; stick.y = dy / max;
+    $("i", base).style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  function stickEnd(e) {
+    if (e.pointerId !== stick.id) return;
+    stick.active = false; stick.id = null; stick.x = stick.y = 0;
+    const base = $(".ar-stick", root); if (base) { $("i", base).style.transform = ""; base.classList.remove("on"); }
+  }
+  root.addEventListener("pointerdown", (e) => {
+    const base = e.target.closest(".ar-stick"); if (!base) return;
+    e.preventDefault(); try { base.setPointerCapture(e.pointerId); } catch (err) {}
+    stick.active = true; stick.id = e.pointerId; base.classList.add("on"); stickMove(e);
   });
+  root.addEventListener("pointermove", (e) => { if (stick.active && e.pointerId === stick.id) stickMove(e); });
+  ["pointerup", "pointercancel"].forEach((t) => root.addEventListener(t, stickEnd));
 
-  window.ARCADE = { open: openArcade, close: closeArcade };
+  // On-screen buttons (JUMP / DUCK / BOOST / abilities) are forwarded as key presses
+  const tbox = $(".ar-touch", root);
+  tbox.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("[data-key]"); if (!b) return;
+    e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} b.classList.add("down");
+    dispatchEvent(new KeyboardEvent("keydown", { key: b.dataset.key }));
+  });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => tbox.addEventListener(t, (e) => {
+    const b = e.target.closest("[data-key]"); if (!b || !b.classList.contains("down")) return;
+    b.classList.remove("down"); dispatchEvent(new KeyboardEvent("keyup", { key: b.dataset.key }));
+  }));
+
+  // ARCADE.wave(15) in the browser console jumps the running shooter to that wave (handy for testing bosses)
+  window.ARCADE = { open: openArcade, close: closeArcade, wave: (n) => game && game._wave && game._wave(n), clear: () => game && game._clear && game._clear(), debug: () => game && game._debug && game._debug() };
 })();
