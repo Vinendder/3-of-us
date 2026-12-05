@@ -275,7 +275,8 @@ html.arcade-open, html.arcade-open body { overflow: hidden; }
 .ar-stick::before, .ar-stick::after { content: ""; position: absolute; left: 50%; top: 50%; background: rgba(255,255,255,.18); transform: translate(-50%, -50%); }
 .ar-stick::before { width: 70%; height: 2px; } .ar-stick::after { width: 2px; height: 70%; }
 .ar-stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; z-index: 1;
-  background: radial-gradient(circle at 35% 30%, #fff, #c9cff5 40%, #4b5490); box-shadow: 0 0 0 3px rgba(11,16,51,.6), 0 4px 10px rgba(0,0,0,.5); }
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.55), rgba(201,207,245,.32) 42%, rgba(75,84,144,.28));   /* see-through knob */
+  box-shadow: 0 0 0 2px rgba(255,255,255,.45), 0 4px 10px rgba(0,0,0,.25); }
 .ar-stick.on { box-shadow: 0 0 0 3px var(--ar-cyan), 0 0 22px rgba(51,225,255,.45); }
 .ar-stick.on i { transition: none; }
 .ar-stick:not(.on) i { transition: transform .15s ease-out; }
@@ -299,4 +300,31 @@ html.arcade-open, html.arcade-open body { overflow: hidden; }
   .ar-touch button.big { width: 78px; height: 78px; }
   .ar-touch .col.grid button.ab { width: 56px; height: 56px; }
   .ar-touch .col.grid { gap: 7px; }
+}
+
+/* ---------- No text selection / copy pop-up / image save menu while playing ---------- */
+#arcade, #arcade * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#arcade canvas { touch-action: none; }
+
+/* ---------- Keep clear of the notch and rounded corners ---------- */
+#arcade { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+/* ---------- Immersive phone landscape: full-height game, controls in side panels outside it ---------- */
+#arcade.ar-immersive .ar-top { display: none; }                         /* pause button → MENU still gets you out */
+#arcade.ar-immersive .ar-stage { position: relative; padding: 4px 108px 4px 150px; justify-content: center; }
+#arcade.ar-immersive .ar-canvas-wrap { position: static; }
+#arcade.ar-immersive .ar-stage canvas { box-shadow: 0 0 0 2px rgba(245,247,255,.55), 0 0 30px rgba(51,225,255,.25); }
+#arcade.ar-immersive .ar-pause-btn { top: 8px; right: 14px; width: 44px; height: 44px; }
+#arcade.ar-immersive .ar-touch { inset: 0; bottom: 0; padding: 8px 10px 14px; align-items: stretch; }
+#arcade.ar-immersive .ar-touch .col:first-child { width: 136px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 16%; }
+#arcade.ar-immersive .ar-touch .col.grid { width: 96px; display: flex; flex-direction: column-reverse; align-items: center; justify-content: flex-start; gap: 8px; padding-top: 58px; }
+#arcade.ar-immersive .ar-touch .col.grid button.big { width: 84px; height: 84px; }
+#arcade.ar-immersive .ar-touch .col.grid button.ab { width: 60px; height: 60px; font-size: 6px !important; }
+#arcade.ar-immersive .ar-stick { width: 120px; height: 120px; }
+#arcade.ar-immersive .ar-stick i { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+@media (max-height: 380px) {
+  #arcade.ar-immersive .ar-touch .col.grid { gap: 5px; padding-top: 54px; }
+  #arcade.ar-immersive .ar-touch .col.grid button.big { width: 70px; height: 70px; }
+  #arcade.ar-immersive .ar-touch .col.grid button.ab { width: 50px; height: 50px; font-size: 5px !important; }
+  #arcade.ar-immersive .ar-stick { width: 104px; height: 104px; }
 }

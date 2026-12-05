@@ -180,7 +180,8 @@
   };
   // ════════════════════════════════════════════════════════════════════
 
-  const W = 540, H = 900;          // the playfield, always measured "upright"
+  const W = 540;                  // the playfield, always measured "upright" (W across)
+  let H = 900;                    // ...and H along. On phones in landscape H stretches to fit the screen shape.
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -199,7 +200,7 @@
 
   ARCADE_GAMES.shooter = {
     w: W, h: H, PILOTS, STAT, ABILITIES,
-    dims: (o) => (o && o.landscape ? { w: H, h: W } : { w: W, h: H }),
+    dims: (o) => (o && o.landscape ? { w: o.length || 900, h: W } : { w: W, h: 900 }),
     touch: [{ key: "Shift", label: "BOOST", side: "right" }],
     joystick: true,          // phones get a fixed joystick to fly
     touchFor: (f) => {
@@ -217,12 +218,13 @@
       const ctx = cv.getContext("2d");
       ctx.imageSmoothingEnabled = false;
       const { SFX, friend, FRIENDS, pixelFace, drawArt, ART, PAL, font, pad } = api;
+      H = api.landscape && api.fieldLength ? api.fieldLength : 900;          // longer playfield on wide phone screens
       const LAND = !!api.landscape, SW = LAND ? H : W, SH = LAND ? W : H;   // screen size
       const haptic = (k) => api.haptic && api.haptic(k);
       const ps = PILOTS[friend.key] || { attack: 5, health: 5, speed: 5, boost: 5, accuracy: 5 };
       const ST = { dmg: STAT.damage(ps.attack), hp: STAT.maxHp(ps.health), spd: STAT.speed(ps.speed), tank: STAT.boostTank(ps.boost ?? ps.fuel ?? 5), spread: STAT.spread(ps.accuracy) };
       // where the ship may fly (keeps it clear of the HUD in each orientation)
-      const BOUND = LAND ? { x0: 84, x1: W - 80, y0: 330, y1: H - 36 } : { x0: 24, x1: W - 24, y0: 130, y1: H - 76 };
+      const BOUND = LAND ? { x0: 84, x1: W - 80, y0: Math.max(Math.round(H * 0.37), 340), y1: H - 36 } : { x0: 24, x1: W - 24, y0: 130, y1: H - 76 };
       // enemies are squeezed into the part of the field the HUD doesn't cover (matters in landscape)
       const LANE = LAND ? { x0: 92, x1: W - 82 } : { x0: 0, x1: W };
       const LK = (LANE.x1 - LANE.x0) / W, X = (v) => LANE.x0 + v * LK;
@@ -1354,6 +1356,7 @@
         });
       }
       function drawAbilityHud(by) {
+        if (api.isTouch) return;                // phones show all of this on the buttons instead
         const A = S.ab;
         if (!AB) return;
         const x = SW - 236, y = by - 62;

@@ -387,8 +387,7 @@
   let dims = { w: 960, h: 540 }, landscape = false;
   function fitCanvas() {
     if (!game) return;
-    const stage = $(".ar-stage", root);
-    const aw = stage.clientWidth - 28, ah = stage.clientHeight - 28;
+    const { aw, ah } = stageRoom();
     const s = Math.max(0.2, Math.min(aw / dims.w, ah / dims.h));
     canvas.style.width = Math.floor(dims.w * s) + "px"; canvas.style.height = Math.floor(dims.h * s) + "px";
     // landscape game on a phone held upright: ask them to turn it (and pause meanwhile)
@@ -397,6 +396,14 @@
     if (sideways && !paused && overState !== "over" && overState !== "choose") setPaused(true);
   }
   addEventListener("resize", fitCanvas);
+  // free space for the game canvas (immersive phone mode has side panels for the controls, set as stage padding)
+  function stageRoom() {
+    const stage = $(".ar-stage", root), cs = getComputedStyle(stage), imm = root.classList.contains("ar-immersive");
+    return {
+      aw: stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (imm ? 2 : 28),
+      ah: Math.min(stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), imm ? innerHeight - 12 : Infinity) - (imm ? 2 : 28)
+    };
+  }
 
   const api = {
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
@@ -447,7 +454,15 @@
     const G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
     if (!G) return;
     landscape = !!G.dims && settings.orient === "landscape";
-    dims = G.dims ? G.dims({ landscape }) : { w: G.w, h: G.h };
+    // phones playing sideways: full-screen style (no top bar, controls in side panels)
+    root.classList.toggle("ar-immersive", landscape && isTouch && !!G.joystick);
+    hideOver(); show("game");
+    let fieldLength = null;
+    if (landscape && isTouch && G.joystick) {          // stretch the playfield to the phone's shape
+      const { aw, ah } = stageRoom();
+      if (aw > 50 && ah > 50) fieldLength = Math.round(Math.max(640, Math.min(1300, 540 * aw / ah)));
+    }
+    dims = G.dims ? G.dims({ landscape, length: fieldLength }) : { w: G.w, h: G.h };
     canvas.width = dims.w; canvas.height = dims.h;
     const pads = (G.touchFor && G.touchFor(FRIENDS[charIdx])) || G.touch || [{ key: "ArrowDown", label: "DUCK", side: "left" }, { key: "ArrowUp", label: "JUMP", side: "right" }];
     const tbox = $(".ar-touch", root), col = (side) => pads.filter((b) => b.side === side)
@@ -461,8 +476,8 @@
     if (landscape && isTouch) {             // Android can lock the screen sideways in fullscreen; iPhone shows the "turn" notice
       try { root.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch (e) {}
     }
-    show("game"); hideOver(); paused = false; chooseDone = null;
-    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, stick: G.joystick && isTouch ? stick : null }, api));    fitCanvas();
+    paused = false; chooseDone = null;
+    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));    fitCanvas();
     document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
     SFX.start();
     game.start();
@@ -471,6 +486,7 @@
     if (game) { game.stop(); game = null; }
     hideOver(); paused = false; chooseDone = null;
     $(".ar-rotate", root).hidden = true;
+    root.classList.remove("ar-immersive");
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }
   function setPaused(p) {
