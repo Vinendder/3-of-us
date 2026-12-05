@@ -219,12 +219,14 @@
       ctx.imageSmoothingEnabled = false;
       const { SFX, friend, FRIENDS, pixelFace, drawArt, ART, PAL, font, pad } = api;
       H = api.landscape && api.fieldLength ? api.fieldLength : 900;          // longer playfield on wide phone screens
-      const LAND = !!api.landscape, SW = LAND ? H : W, SH = LAND ? W : H;   // screen size
+      const LAND = !!api.landscape;
+      let SW = LAND ? H : W, SH = LAND ? W : H;   // screen size (landscape length can change mid-game)
       const haptic = (k) => api.haptic && api.haptic(k);
       const ps = PILOTS[friend.key] || { attack: 5, health: 5, speed: 5, boost: 5, accuracy: 5 };
       const ST = { dmg: STAT.damage(ps.attack), hp: STAT.maxHp(ps.health), spd: STAT.speed(ps.speed), tank: STAT.boostTank(ps.boost ?? ps.fuel ?? 5), spread: STAT.spread(ps.accuracy) };
       // where the ship may fly (keeps it clear of the HUD in each orientation)
-      const BOUND = LAND ? { x0: 84, x1: W - 80, y0: Math.max(Math.round(H * 0.37), 340), y1: H - 36 } : { x0: 24, x1: W - 24, y0: 130, y1: H - 76 };
+      const makeBound = () => (LAND ? { x0: 84, x1: W - 80, y0: Math.max(Math.round(H * 0.37), 340), y1: H - 36 } : { x0: 24, x1: W - 24, y0: 130, y1: H - 76 });
+      let BOUND = makeBound();
       // enemies are squeezed into the part of the field the HUD doesn't cover (matters in landscape)
       const LANE = LAND ? { x0: 92, x1: W - 82 } : { x0: 0, x1: W };
       const LK = (LANE.x1 - LANE.x0) / W, X = (v) => LANE.x0 + v * LK;
@@ -1608,6 +1610,17 @@
           cv.removeEventListener("pointerdown", onDown); removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onUp);
         },
         pause(p) { paused = p; ptr.on = false; for (const k in keys) keys[k] = false; if (!p) last = performance.now(); },
+        // phone rotated / browser bars changed: stretch the playfield to the new screen shape
+        setLength(L) {
+          if (!LAND || !L || L === H) return;
+          const shift = L - H;
+          H = L; SW = H; BOUND = makeBound(); ctx.imageSmoothingEnabled = false;   // a resized canvas forgets this
+          if (S) {                                   // keep everything the same distance from your end of the field
+            [S.p, ...S.enemies, ...S.bosses, ...S.items, ...S.bullets, ...S.eb, ...S.parts, ...S.ab.thrown, ...S.ab.rockets, ...S.ab.arms].forEach((o) => { if (o && typeof o.y === "number") o.y += shift; });
+            S.bosses.forEach((B) => { if (typeof B.ty === "number") B.ty += Math.max(0, shift * 0.3); });
+            S.p.x = clamp(S.p.x, BOUND.x0, BOUND.x1); S.p.y = clamp(S.p.y, BOUND.y0, BOUND.y1);
+          }
+        },
         // testing helper: jump straight to a wave (ARCADE.wave(n) in the browser console)
         _wave(n) { S.wave = n - 1; S.enemies = []; S.queue = []; S.bosses = []; S.state = "break"; S.stateT = 0.01; S.t = S.t || 0.001; },
         _clear() { S.queue = []; S.enemies = []; S.bosses = []; S.state = "fight"; S.t = S.t || 0.001; },

@@ -266,6 +266,7 @@
       <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn green" data-ar="start">START &gt;</button></div>
     </section>
     <section class="ar-screen ar-stage" data-screen="game" hidden>
+      <button class="ar-pbtn red ar-imm-exit" data-ar="exit">&lt; EXIT</button>
       <div class="ar-canvas-wrap">
         <canvas></canvas>
         <button class="ar-pause-btn" data-ar="pause" aria-label="Pause">II</button>
@@ -387,6 +388,13 @@
   let dims = { w: 960, h: 540 }, landscape = false;
   function fitCanvas() {
     if (!game) return;
+    if (root.classList.contains("ar-immersive") && game.setLength) {
+      const { aw, ah } = stageRoom();
+      if (aw > 50 && ah > 50) {
+        const L = Math.round(Math.max(640, Math.min(1300, 540 * aw / ah)));
+        if (Math.abs(L - dims.w) > 12) { dims = { w: L, h: dims.h }; canvas.width = L; game.setLength(L); }
+      }
+    }
     const { aw, ah } = stageRoom();
     const s = Math.max(0.2, Math.min(aw / dims.w, ah / dims.h));
     canvas.style.width = Math.floor(dims.w * s) + "px"; canvas.style.height = Math.floor(dims.h * s) + "px";
@@ -396,6 +404,8 @@
     if (sideways && !paused && overState !== "over" && overState !== "choose") setPaused(true);
   }
   addEventListener("resize", fitCanvas);
+  addEventListener("orientationchange", () => setTimeout(fitCanvas, 250));
+  window.visualViewport?.addEventListener("resize", fitCanvas);
   // free space for the game canvas (immersive phone mode has side panels for the controls, set as stage padding)
   function stageRoom() {
     const stage = $(".ar-stage", root), cs = getComputedStyle(stage), imm = root.classList.contains("ar-immersive");
@@ -477,7 +487,8 @@
       try { root.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch (e) {}
     }
     paused = false; chooseDone = null;
-    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));    fitCanvas();
+    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));
+    setTimeout(fitCanvas, 120); setTimeout(fitCanvas, 600);    fitCanvas();
     document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
     SFX.start();
     game.start();
@@ -512,6 +523,7 @@
     root.hidden = false; renderHi(); renderJuke();
     show("menu");
     await circle(true);
+    root.getAnimations().forEach((a) => a.cancel());
     $(".ar-card", root)?.focus({ preventScroll: true });
   }
   async function closeArcade() {
