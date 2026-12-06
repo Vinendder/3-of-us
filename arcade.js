@@ -112,29 +112,46 @@
     armHit:      { files: ["media/arcade/sfx/arm-hit-1.mp3", "media/arcade/sfx/arm-hit-2.mp3"], vol: 0.75, gap: 0.06, perSec: 2, voices: 2 },   // robot gauntlets hitting
     missileHit:  { files: ["media/arcade/sfx/missile-hit.mp3"],      vol: 0.4,  gap: 0.05, perSec: 2, voices: 2 },
     launch:      { files: ["media/arcade/sfx/launch-sequence.mp3"],  vol: 0.95, gap: 0,    perSec: 2, voices: 1 },   // before the missile barrage
-    missileFire: { files: ["media/arcade/sfx/missile-fire.mp3"],     vol: 0.32, gap: 0.03, perSec: 2, voices: 2 }   // every single missile
+    missileFire: { files: ["media/arcade/sfx/missile-fire.mp3"],     vol: 0.32, gap: 0.03, perSec: 2, voices: 2 },  // every single missile
+    // HEAVENLY DAMNATION (Ganesh). rate = playback speed, offset = seconds to skip at the start.
+    // group = only loaded when a game asks for it (these load when someone plays as Ganesh)
+    freedom:     { group: "heavenly", files: ["media/arcade/sfx/freedom.m4a"],          vol: 1,    gap: 0,    perSec: 2, voices: 1 },   // FREEDOM called in
+    bombHit:     { group: "heavenly", files: ["media/arcade/sfx/bomb-hit-1.m4a", "media/arcade/sfx/bomb-hit-2.m4a"], vol: 0.6, gap: 0.05, perSec: 2, voices: 2 },
+    bombDrop:    { group: "heavenly", files: ["media/arcade/sfx/bomb-drop.m4a"],        vol: 0.45, gap: 0.05, perSec: 2, voices: 2 },   // the falling whistle
+    rodWhistle:  { group: "heavenly", files: ["media/arcade/sfx/bomb-drop.m4a"],        vol: 0.35, gap: 0.05, perSec: 3, voices: 3 },   // RODS FROM GOD falling
+    gatling:     { group: "heavenly", files: ["media/arcade/sfx/gatling.m4a"],          vol: 0.45, gap: 0.05, perSec: 2, voices: 2, rate: 3 },
+    flyby:       { group: "heavenly", files: ["media/arcade/sfx/flyby.m4a"],            vol: 0.5,  gap: 0.05, perSec: 4, voices: 4, offset: 1.5 }   // cut off when the jet leaves the screen
   };
   const soundBufs = {}, soundPools = {}, soundTimes = {}, soundLive = {};
   let soundsLoading = false;
+  function loadSrc(src) {
+    if (soundBufs[src] !== undefined) return;
+    const a = audioCtx();
+    soundBufs[src] = null;                                     // null = still loading
+    if (!a || location.protocol === "file:") { soundBufs[src] = false; return; }
+    fetch(src).then((r) => r.arrayBuffer())
+      .then((b) => new Promise((ok, no) => a.decodeAudioData(b, ok, no)))
+      .then((buf) => { soundBufs[src] = buf; })
+      .catch(() => { soundBufs[src] = false; });            // false = use the <audio> fallback
+  }
+  // group = undefined: the everyday sounds (loaded when the arcade opens); otherwise only that group
+  function loadSounds(group) {
+    for (const k in SOUNDS) if (SOUNDS[k].group === group) SOUNDS[k].files.forEach(loadSrc);
+  }
   function preloadSounds() {
     if (soundsLoading) return; soundsLoading = true;
-    const a = audioCtx();
-    for (const k in SOUNDS) SOUNDS[k].files.forEach((src) => {
-      if (soundBufs[src] !== undefined) return;
-      soundBufs[src] = null;                                   // null = still loading
-      if (!a || location.protocol === "file:") { soundBufs[src] = false; return; }
-      fetch(src).then((r) => r.arrayBuffer())
-        .then((b) => new Promise((ok, no) => a.decodeAudioData(b, ok, no)))
-        .then((buf) => { soundBufs[src] = buf; })
-        .catch(() => { soundBufs[src] = false; });          // false = use the <audio> fallback
-    });
+    loadSounds(undefined);
   }
   function playFallback(key, S, src, vol) {
     if (!soundPools[src]) soundPools[src] = { i: 0, list: Array.from({ length: S.voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) };
     const pool = soundPools[src], a = pool.list[pool.i++ % pool.list.length];
-    a.currentTime = 0; a.volume = vol; a.play().catch(() => {});
+    a.currentTime = S.offset || 0; a.volume = vol;
+    if (S.rate) { a.preservesPitch = false; a.playbackRate = S.rate; }
+    a.play().catch(() => {});
+    return a;
   }
-  // returns false when it couldn't play, so the game can fall back to a synth sound
+  // returns false when it couldn't play (so the game can fall back to a synth sound), true when it was
+  // skipped on purpose, or a handle with stop() when it is playing (to cut it off early)
   function sound(key, volume = 1) {
     const S = SOUNDS[key];
     if (!S || !settings.sfx) return !!S;
@@ -143,19 +160,26 @@
     while (times.length && now - times[0] >= 1) times.shift();
     if (times.length && now - times[times.length - 1] < S.gap) return true;   // too soon: skip quietly
     if (times.length >= (S.perSec || 2)) return true;                         // already played enough this second
-    const src = S.files[Math.floor(Math.random() * S.files.length)], buf = soundBufs[src];
+    const src = S.files[Math.floor(Math.random() * S.files.length)];
+    if (soundBufs[src] === undefined) loadSrc(src);           // not asked for yet: start loading it now
+    const buf = soundBufs[src];
     const vol = Math.min(1, S.vol * volume);
     try {
       if (buf) {
         const a = audioCtx(), s = a.createBufferSource(), g = a.createGain();
-        s.buffer = buf; g.gain.value = vol; s.connect(g).connect(a.destination); s.start();
+        s.buffer = buf; if (S.rate) s.playbackRate.value = S.rate;
+        g.gain.value = vol; s.connect(g).connect(a.destination); s.start(0, S.offset || 0);
         const live = soundLive[key] || (soundLive[key] = new Set());
         live.add(s); s.onended = () => live.delete(s);
-      } else if (buf === false) playFallback(key, S, src, vol);
-      else return false;                                     // still loading: use the synth sound this time
+        times.push(now);
+        return { stop(fade = 0.12) { try { const t = a.currentTime; g.gain.setTargetAtTime(0, t, fade / 3); s.stop(t + fade); } catch (e) {} } };
+      } else if (buf === false) {
+        const el = playFallback(key, S, src, vol);
+        times.push(now);
+        return { stop() { try { el.pause(); } catch (e) {} } };
+      }
+      return false;                                          // still loading: use the synth sound this time
     } catch (e) { return false; }
-    times.push(now);
-    return true;
   }
   function stopSound(key) {
     const S = SOUNDS[key]; if (!S) return;
@@ -447,7 +471,7 @@
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
     hi: () => hiScores[gameId] || 0,
-    haptic, sound, stopSound,
+    haptic, sound, stopSound, loadSounds,
     // a spoken / sampled clip (e.g. an ability shout); the music dips under it
     voice(src) {
       if (!settings.sfx) return;
