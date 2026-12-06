@@ -36,6 +36,10 @@ html.is-loading .arcade-btn, html.arcade-open .arcade-btn, body:has(#lb:not([hid
 
 /* ---------- The arcade screen ---------- */
 html.arcade-open, html.arcade-open body { overflow: hidden; }
+/* once the arcade covers the screen, the site underneath is hidden so its animations stop costing anything */
+html.arcade-cover body > :not(#arcade) { visibility: hidden !important; }
+html.arcade-cover body > :not(#arcade), html.arcade-cover body > :not(#arcade) * { animation-play-state: paused !important; }
+#arcade.ar-ingame::after { display: none; }
 #arcade {
   position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; overflow: hidden;
   color: var(--ar-ink); font-family: var(--ar-text); font-size: 22px; line-height: 1.15;

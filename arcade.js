@@ -102,37 +102,64 @@
 
   // ---------- Recorded sound effects (in media/arcade/sfx) ----------
   // Each name can list several files; one is picked at random each time.
-  // vol = loudness (0-1), gap = shortest time between two plays (stops pile-ups), voices = how many can overlap.
+  // vol = loudness (0-1), gap = shortest time between two plays, perSec = most plays in any one second,
+  // voices = how many copies can overlap (only used by the fallback player).
+  // Sounds are decoded ONCE into memory and replayed from there (cheap). If that isn't possible
+  // (Safari opening the site straight from disk blocks it) it falls back to a few <audio> copies.
   const SOUNDS = {
-    explode:     { files: ["media/arcade/sfx/explode-1.mp3"], vol: 0.5,  gap: 0.07, voices: 6 },   // aircraft / face enemies blowing up (underwater boom)
-    bossExplode: { files: ["media/arcade/sfx/explode-2.mp3"], vol: 0.9,  gap: 0.3,  voices: 3 },   // bosses only
-    armHit:      { files: ["media/arcade/sfx/arm-hit-1.mp3", "media/arcade/sfx/arm-hit-2.mp3"], vol: 0.75, gap: 0.06, voices: 6 },   // robot gauntlets hitting
-    missileHit:  { files: ["media/arcade/sfx/missile-hit.mp3"],      vol: 0.4,  gap: 0.05, voices: 8 },
-    launch:      { files: ["media/arcade/sfx/launch-sequence.mp3"],  vol: 0.95, gap: 0,    voices: 1 },   // before the missile barrage
-    missileFire: { files: ["media/arcade/sfx/missile-fire.mp3"],     vol: 0.32, gap: 0.03, voices: 10 }   // every single missile
+    explode:     { files: ["media/arcade/sfx/explode-1.mp3"], vol: 0.5,  gap: 0.07, perSec: 2, voices: 2 },   // aircraft / face enemies blowing up (underwater boom)
+    bossExplode: { files: ["media/arcade/sfx/explode-2.mp3"], vol: 0.9,  gap: 0.3,  perSec: 2, voices: 2 },   // bosses only
+    armHit:      { files: ["media/arcade/sfx/arm-hit-1.mp3", "media/arcade/sfx/arm-hit-2.mp3"], vol: 0.75, gap: 0.06, perSec: 2, voices: 2 },   // robot gauntlets hitting
+    missileHit:  { files: ["media/arcade/sfx/missile-hit.mp3"],      vol: 0.4,  gap: 0.05, perSec: 2, voices: 2 },
+    launch:      { files: ["media/arcade/sfx/launch-sequence.mp3"],  vol: 0.95, gap: 0,    perSec: 2, voices: 1 },   // before the missile barrage
+    missileFire: { files: ["media/arcade/sfx/missile-fire.mp3"],     vol: 0.32, gap: 0.03, perSec: 2, voices: 2 }   // every single missile
   };
-  const soundPools = {}, soundLast = {};
+  const soundBufs = {}, soundPools = {}, soundTimes = {}, soundLive = {};
+  let soundsLoading = false;
   function preloadSounds() {
+    if (soundsLoading) return; soundsLoading = true;
+    const a = audioCtx();
     for (const k in SOUNDS) SOUNDS[k].files.forEach((src) => {
-      if (soundPools[src]) return;
-      soundPools[src] = { i: 0, list: Array.from({ length: SOUNDS[k].voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) };
+      if (soundBufs[src] !== undefined) return;
+      soundBufs[src] = null;                                   // null = still loading
+      if (!a || location.protocol === "file:") { soundBufs[src] = false; return; }
+      fetch(src).then((r) => r.arrayBuffer())
+        .then((b) => new Promise((ok, no) => a.decodeAudioData(b, ok, no)))
+        .then((buf) => { soundBufs[src] = buf; })
+        .catch(() => { soundBufs[src] = false; });          // false = use the <audio> fallback
     });
+  }
+  function playFallback(key, S, src, vol) {
+    if (!soundPools[src]) soundPools[src] = { i: 0, list: Array.from({ length: S.voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) };
+    const pool = soundPools[src], a = pool.list[pool.i++ % pool.list.length];
+    a.currentTime = 0; a.volume = vol; a.play().catch(() => {});
   }
   // returns false when it couldn't play, so the game can fall back to a synth sound
   function sound(key, volume = 1) {
     const S = SOUNDS[key];
     if (!S || !settings.sfx) return !!S;
-    const now = performance.now() / 1000;
-    if (now - (soundLast[key] || 0) < S.gap) return true;
-    soundLast[key] = now;
     preloadSounds();
-    const pool = soundPools[S.files[Math.floor(Math.random() * S.files.length)]];
-    const a = pool.list[pool.i++ % pool.list.length];
-    try { a.currentTime = 0; a.volume = Math.min(1, S.vol * volume); a.play().catch(() => {}); } catch (e) { return false; }
+    const now = performance.now() / 1000, times = soundTimes[key] || (soundTimes[key] = []);
+    while (times.length && now - times[0] >= 1) times.shift();
+    if (times.length && now - times[times.length - 1] < S.gap) return true;   // too soon: skip quietly
+    if (times.length >= (S.perSec || 2)) return true;                         // already played enough this second
+    const src = S.files[Math.floor(Math.random() * S.files.length)], buf = soundBufs[src];
+    const vol = Math.min(1, S.vol * volume);
+    try {
+      if (buf) {
+        const a = audioCtx(), s = a.createBufferSource(), g = a.createGain();
+        s.buffer = buf; g.gain.value = vol; s.connect(g).connect(a.destination); s.start();
+        const live = soundLive[key] || (soundLive[key] = new Set());
+        live.add(s); s.onended = () => live.delete(s);
+      } else if (buf === false) playFallback(key, S, src, vol);
+      else return false;                                     // still loading: use the synth sound this time
+    } catch (e) { return false; }
+    times.push(now);
     return true;
   }
   function stopSound(key) {
     const S = SOUNDS[key]; if (!S) return;
+    if (soundLive[key]) { soundLive[key].forEach((s) => { try { s.stop(); } catch (e) {} }); soundLive[key].clear(); }
     S.files.forEach((src) => soundPools[src] && soundPools[src].list.forEach((a) => { try { a.pause(); } catch (e) {} }));
   }
 
@@ -343,6 +370,7 @@
   // ---------- Screens ----------
   let open = false, screen = "menu", gameId = null, game = null, charIdx = 0, paused = false, overState = null;  function show(name) {
     screen = name;
+    root.classList.toggle("ar-ingame", name === "game");   // no scanline overlay on top of the moving game
     $$(".ar-screen", root).forEach((s) => {
       const on = s.dataset.screen === name;
       s.hidden = !on;
@@ -524,6 +552,7 @@
     show("menu");
     await circle(true);
     root.getAnimations().forEach((a) => a.cancel());
+    if (open) document.documentElement.classList.add("arcade-cover");   // the site underneath stops drawing
     $(".ar-card", root)?.focus({ preventScroll: true });
   }
   async function closeArcade() {
@@ -531,6 +560,7 @@
     stopGame(); closeJuke(true);
     mFade(0, 450, () => music.audio.pause());
     open = false;
+    document.documentElement.classList.remove("arcade-cover");
     await circle(false);
     root.hidden = true;
     document.documentElement.classList.remove("arcade-open");

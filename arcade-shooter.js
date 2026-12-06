@@ -217,7 +217,43 @@
     create(cv, api) {
       const ctx = cv.getContext("2d");
       ctx.imageSmoothingEnabled = false;
-      const { SFX, friend, FRIENDS, pixelFace, drawArt, ART, PAL, font, pad } = api;
+      const { SFX, friend, FRIENDS, pixelFace, drawArt: drawArtSlow, ART, PAL, font, pad } = api;
+      // ---------- Speed: ready-made images ----------
+      // Pixel art is drawn square by square ONCE into a small image, then that image is reused every frame.
+      const artCache = new WeakMap();
+      function artImage(map, size, colors) {
+        let byCol = artCache.get(map); if (!byCol) artCache.set(map, (byCol = new WeakMap()));
+        let bySize = byCol.get(colors); if (!bySize) byCol.set(colors, (bySize = {}));
+        if (!bySize[size]) {
+          const c = document.createElement("canvas");
+          c.width = Math.max(...map.map((r) => r.length)) * size; c.height = map.length * size;
+          drawArtSlow(c.getContext("2d"), map, 0, 0, size, colors);
+          bySize[size] = c;
+        }
+        return bySize[size];
+      }
+      const drawArt = (g, map, x, y, size, colors = PAL) => g.drawImage(artImage(map, size, colors), x, y);
+      // a canvas to draw into once (scale = extra sharpness when it gets zoomed)
+      function makeImage(w, h, fn) { const c = document.createElement("canvas"); c.width = Math.ceil(w); c.height = Math.ceil(h); fn(c.getContext("2d")); return c; }
+      const MAX_PARTS = 260;                     // most particles on screen at once (phones choke on more)
+      // particles are reused: a dead one goes back in the spare pile instead of being thrown away
+      const spareParts = [];
+      function addPart(x, y, vx, vy, life, max, c, s) {
+        if (S.parts.length >= MAX_PARTS) return;
+        const q = spareParts.pop() || {};
+        q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.life = life; q.max = max; q.c = c; q.s = s;
+        S.parts.push(q);
+      }
+      // colour sets used every frame (made once, not per particle)
+      const C_THRUST = ["#ff8a1f", "#ffd23f", friend.color], C_BOOST = ["#ffffff", "#33e1ff", friend.color];
+      const C_FLAME = ["#ff8a1f", "#ffd23f", "#ff3b3b", "#9fd8ff"], C_THROWN = ["#ffffff", "#ff8a1f", "#ffd23f", "#4b5490"], C_SMOKE = ["#c9cff5", "#8d96c9", "#ff8a1f"];
+      const C_SHIELD = ["#33e1ff", "#fff"], C_BLOCK_DEF = ["#ffffff", "#5b7cff"], C_BLOCK_ATK = ["#ffffff", "#ff3b3b"], SMALL = [2, 4], MID = [3, 7];
+      // pick a random thing from a list that passes a test, without building a new list
+      function pickWhere(list, ok) { let n = 0, got = null; for (const o of list) if (ok(o) && Math.random() * ++n < 1) got = o; return got; }
+      const UPG_KEYS = Object.keys(UPGRADES);
+      const TMP_HUD = [["spread", "G", "#2bd96b"], ["dmg", "2X", "#ffd23f"], ["rapid", "R", "#b18cff"], ["shield", "S", "#33e1ff"]];
+      // remove dead things from a list without building a new list every frame
+      function prune(list, keep) { let j = 0; for (let i = 0; i < list.length; i++) if (keep(list[i])) list[j++] = list[i]; list.length = j; return list; }
       H = api.landscape && api.fieldLength ? api.fieldLength : 900;          // longer playfield on wide phone screens
       const LAND = !!api.landscape;
       let SW = LAND ? H : W, SH = LAND ? W : H;   // screen size (landscape length can change mid-game)
@@ -267,10 +303,10 @@
 
       // ---------- Camera + effects ----------
       const shake = (amt, kx = 0, ky = 0) => { S.cam.trauma = Math.min(1, S.cam.trauma + amt); S.cam.kx += kx; S.cam.ky += ky; };
-      function boom(x, y, colors, n = 18, sp = 260, size = [3, 7]) {
+      function boom(x, y, colors, n = 18, sp = 260, size = MID) {
         for (let i = 0; i < n && S.parts.length < 600; i++) {
           const a = rnd(0, Math.PI * 2), v = rnd(sp * 0.2, sp);
-          S.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.3, 0.9), max: 0.9, c: pick(colors), s: Math.floor(rnd(size[0], size[1])) });
+          addPart(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(0.3, 0.9), 0.9, pick(colors), Math.floor(rnd(size[0], size[1])));
         }
       }
       const ring = (x, y, max, c = "#fff", life = 0.45) => S.rings.push({ x, y, r: 6, max, c, life, total: life });
@@ -483,13 +519,13 @@
         nebulas.forEach((n) => { n.y += 18 * scroll * dt; if (n.y - n.r > H) { n.y = -n.r - rnd(0, 400); n.x = rnd(0, W); } });
         S.planet.y += 14 * dt; if (S.planet.y - S.planet.r > H) S.planet = { x: rnd(80, W - 80), y: -S.planet.r - 300, r: rnd(60, 110), c: pick(["#7b3bff", "#ff4fd8", "#2f7bff", "#2bd96b"]) };
         S.parts.forEach((q) => { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.97; q.vy *= 0.97; q.life -= dt; });
-        S.parts = S.parts.filter((q) => q.life > 0);
+        prune(S.parts, (q) => q.life > 0 || (spareParts.push(q), false));
         S.rings.forEach((r) => { r.life -= dt; r.r += (r.max - r.r) * Math.min(1, dt * 10); });
-        S.rings = S.rings.filter((r) => r.life > 0);
+        prune(S.rings, (r) => r.life > 0);
         S.lines.forEach((l) => { l.y += 1400 * dt; l.life -= dt; });
-        S.lines = S.lines.filter((l) => l.life > 0);
+        prune(S.lines, (l) => l.life > 0);
         S.texts.forEach((t) => { t.y -= 36 * dt; t.life -= dt; });
-        S.texts = S.texts.filter((t) => t.life > 0);
+        prune(S.texts, (t) => t.life > 0);
         if (S.banner) { S.banner.t += realDt; if (S.banner.t > S.banner.time) S.banner = null; }
         S.comboT -= dt; if (S.comboT <= 0) S.combo = 0;
         if (S.state === "choose") return;                  // waiting for an upgrade to be picked
@@ -520,7 +556,7 @@
           else { p.boostWait -= dt; if (p.boostWait <= 0) p.boost = Math.min(tankSize(), p.boost + BOOST.recharge * dt); }
           // engine trail (hotter and longer while boosting)
           const n = p.boosting ? 3 : 1;
-          for (let i = 0; i < n; i++) if (Math.random() < 0.8) S.parts.push({ x: p.x + rnd(-10, 10), y: p.y + 26, vx: rnd(-20, 20), vy: rnd(160, 260) * (p.boosting ? 1.6 : 1), life: p.boosting ? 0.4 : 0.25, max: 0.4, c: p.boosting ? pick(["#ffffff", "#33e1ff", friend.color]) : pick(["#ff8a1f", "#ffd23f", friend.color]), s: 3 });
+          for (let i = 0; i < n; i++) if (Math.random() < 0.8) addPart(p.x + rnd(-10, 10), p.y + 26, rnd(-20, 20), rnd(160, 260) * (p.boosting ? 1.6 : 1), p.boosting ? 0.4 : 0.25, 0.4, pick(p.boosting ? C_BOOST : C_THRUST), 3);
         }
         // the view leans into sideways turns and pitches with forward / backward motion
         const cf = Math.min(1, realDt * CAMERA.follow);
@@ -546,9 +582,9 @@
 
         // bullets
         S.bullets.forEach((b) => { b.x += b.vx * dt; b.y += b.vy * dt; });
-        S.bullets = S.bullets.filter((b) => b.y > -30 && b.x > -20 && b.x < W + 20 && !b.gone);
+        prune(S.bullets, (b) => b.y > -30 && b.x > -20 && b.x < W + 20 && !b.gone);
         S.eb.forEach((b) => { b.x += b.vx * dt; b.y += b.vy * dt; });
-        S.eb = S.eb.filter((b) => b.y < H + 20 && b.y > -60 && b.x > -30 && b.x < W + 30 && !b.gone);
+        prune(S.eb, (b) => b.y < H + 20 && b.y > -60 && b.x > -30 && b.x < W + 30 && !b.gone);
         S.hitSnd -= dt;
 
         // enemies
@@ -610,7 +646,7 @@
           if (B.y < B.ty) { B.y += 110 * dt; continue; }
           B.x = B.homeX + Math.sin(B.t * 0.7) * B.amp;
           B.phaseT += dt; if (B.phaseT > 4.5) { B.phaseT = 0; B.phase = (B.phase + 1) % 4; }
-          const mine = S.enemies.filter((e) => e.boss === B).length;
+          let mine = 0; for (const e of S.enemies) if (e.boss === B) mine++;
           if (mine < B.escortMax) { B.escortT += dt; if (B.escortT > WAVES.escortRespawn) { B.escortT = 0; addEscort(B, rnd(0, Math.PI * 2)); } }
           B.fire -= dt * (0.9 + fireMul * 0.1);
           const sp = 220 + B.round * 25;
@@ -623,7 +659,7 @@
           }
         }
         if (S.bosses.some((B) => B.gone)) {
-          S.bosses = S.bosses.filter((B) => !B.gone);
+          prune(S.bosses, (B) => !B.gone);
           if (!S.bosses.length) { S.slow = 1; banner(S.wave % WAVES.allBossesEvery === 0 ? "LEGENDARY!" : "BOSS DEFEATED", "WAVE " + S.wave, "#2bd96b", 2.4); }
         }
 
@@ -648,14 +684,14 @@
             break;
           }
         }
-        S.enemies = S.enemies.filter((e) => !e.gone);
+        prune(S.enemies, (e) => !e.gone);
 
         // ---- collisions: you ----
         if (!p.dead) {
           const shieldR = S.tmp.shield > 0 ? 42 : 0;
           for (const b of S.eb) {
             const dd = d2(b, p);
-            if (shieldR && dd < shieldR * shieldR) { b.gone = true; boom(b.x, b.y, ["#33e1ff", "#fff"], 3, 100, [2, 4]); }
+            if (shieldR && dd < shieldR * shieldR) { b.gone = true; boom(b.x, b.y, C_SHIELD, 3, 100, SMALL); }
             else if (dd < 10 * 10) { b.gone = true; hurt(b.x); }
           }
           for (const e of S.enemies) {
@@ -674,7 +710,7 @@
           });
         }
         S.items.forEach((it) => { it.t += dt; it.y += 85 * dt; it.x += Math.sin(it.t * 3) * 40 * dt; if (it.y > H + 30) it.gone = true; });
-        S.items = S.items.filter((it) => !it.gone);
+        prune(S.items, (it) => !it.gone);
       }
 
       // ---------- Ability: EX MACHINA ----------
@@ -913,8 +949,9 @@
         const A = S.ab, n = A.finger++, a = A.arms[n % 2], k = Math.floor(n / 2) % 4;
         const f = fistPos(a, 52), px = -Math.sin(a.ang), py = Math.cos(a.ang);
         const x = f.x + px * (k - 1.5) * 9 * AB.size, y = f.y + py * (k - 1.5) * 9 * AB.size;
-        const pool = S.enemies.filter((e) => !e.gone && !e.grabbed && e.y > -30).concat(S.bosses.filter((B) => !B.dying && B.y > 40));
-        A.rockets.push({ x, y, vx: Math.cos(a.ang) * 320 + rnd(-110, 110), vy: Math.sin(a.ang) * 320 + rnd(-60, 60), sp: 320, tgt: pool.length ? pick(pool) : null, life: 3.5 });
+        const nE = S.enemies.reduce((n, e) => n + (!e.gone && !e.grabbed && e.y > -30 ? 1 : 0), 0), nB = S.bosses.reduce((n, B) => n + (!B.dying && B.y > 40 ? 1 : 0), 0);
+        const tgt = Math.random() * (nE + nB) < nE ? pickWhere(S.enemies, (e) => !e.gone && !e.grabbed && e.y > -30) : pickWhere(S.bosses, (B) => !B.dying && B.y > 40);
+        A.rockets.push({ x, y, vx: Math.cos(a.ang) * 320 + rnd(-110, 110), vy: Math.sin(a.ang) * 320 + rnd(-60, 60), sp: 320, tgt, life: 3.5 });
         A.missiles--;
         a.vx -= Math.cos(a.ang) * 70; a.vy -= Math.sin(a.ang) * 70; a.av += rnd(-2, 2);   // recoil
         a.recoil = 0.08;
@@ -1146,7 +1183,7 @@
         const s2 = AB.size, bx = a.x - Math.cos(a.ang) * 62 * s2, by = a.y - Math.sin(a.ang) * 62 * s2, px = -Math.sin(a.ang), py = Math.cos(a.ang);
         for (const side of [-1, 1]) {
           if (Math.random() < 0.35 + a.thrust * 0.6 && S.parts.length < 600)
-            S.parts.push({ x: bx + px * side * 11 * s2, y: by + py * side * 11 * s2, vx: -Math.cos(a.ang) * rnd(160, 300) + a.vx * 0.3 + rnd(-30, 30), vy: -Math.sin(a.ang) * rnd(160, 300) + a.vy * 0.3 + rnd(-30, 30), life: rnd(0.15, 0.32), max: 0.32, c: pick(["#ff8a1f", "#ffd23f", "#ff3b3b", "#9fd8ff"]), s: Math.random() < 0.3 ? 5 : 3 });
+            addPart(bx + px * side * 11 * s2, by + py * side * 11 * s2, -Math.cos(a.ang) * rnd(160, 300) + a.vx * 0.3 + rnd(-30, 30), -Math.sin(a.ang) * rnd(160, 300) + a.vy * 0.3 + rnd(-30, 30), rnd(0.15, 0.32), 0.32, pick(C_FLAME), Math.random() < 0.3 ? 5 : 3);
         }
       }
 
@@ -1175,7 +1212,7 @@
           }
           const drag = Math.pow(0.82, dt); t.vx *= drag; t.vy *= drag;
           t.x += t.vx * dt; t.y += t.vy * dt; t.ang += t.spin * dt; t.spin *= Math.pow(0.85, dt);
-          if (Math.random() < 0.9) S.parts.push({ x: t.x + rnd(-8, 8), y: t.y + rnd(-8, 8), vx: -t.vx * 0.15 + rnd(-40, 40), vy: -t.vy * 0.15 + rnd(-40, 40), life: 0.35, max: 0.35, c: pick(["#ffffff", "#ff8a1f", "#ffd23f", "#4b5490"]), s: 4 });
+          if (Math.random() < 0.9) addPart(t.x + rnd(-8, 8), t.y + rnd(-8, 8), -t.vx * 0.15 + rnd(-40, 40), -t.vy * 0.15 + rnd(-40, 40), 0.35, 0.35, pick(C_THROWN), 4);
           const hit = S.enemies.find((o) => !o.gone && !o.grabbed && d2(o, t) < (o.r + (t.r || 22) + 4) ** 2) || S.bosses.find((B) => !B.dying && d2(B, t) < (B.r + 14) ** 2);
           if (hit || t.x < -80 || t.x > W + 80 || t.y < -120 || t.y > H + 80 || t.life <= 0) {
             t.gone = true;
@@ -1187,7 +1224,7 @@
             }
           }
         });
-        A.thrown = A.thrown.filter((t) => !t.gone);
+        prune(A.thrown, (t) => !t.gone);
         // homing missiles
         A.rockets.forEach((r) => {
           r.life -= dt; r.sp = Math.min(940, r.sp + 1500 * dt);
@@ -1196,14 +1233,14 @@
           let ang = Math.atan2(r.vy, r.vx);
           ang += clamp(angDiff(ang, want), -9 * dt, 9 * dt);
           r.vx = Math.cos(ang) * r.sp; r.vy = Math.sin(ang) * r.sp; r.x += r.vx * dt; r.y += r.vy * dt;
-          if (Math.random() < 0.9) S.parts.push({ x: r.x, y: r.y, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 0.35, max: 0.35, c: pick(["#c9cff5", "#8d96c9", "#ff8a1f"]), s: 3 });
+          if (Math.random() < 0.9) addPart(r.x, r.y, rnd(-20, 20), rnd(-20, 20), 0.35, 0.35, pick(C_SMOKE), 3);
           const t = r.tgt;
           if (t && d2(t, r) < ((t.r || 26) + 8) ** 2) { r.gone = true; blast(r.x, r.y, AB.barrage.blast, AB.barrage.damage * (1 + S.wave * 0.03), ["#ff3b3b", "#ffd23f", "#ffffff"]); if (!(api.sound && api.sound("missileHit")) && Math.random() < 0.35) SFX.boom(); }
           if (r.life <= 0 || r.x < -80 || r.x > W + 80 || r.y < -120 || r.y > H + 80) r.gone = true;
         });
-        A.rockets = A.rockets.filter((r) => !r.gone);
+        prune(A.rockets, (r) => !r.gone);
         A.debris.forEach((d) => { d.x += d.vx * dt; d.y += d.vy * dt; d.vy += 300 * dt; d.rot += d.vr * dt; d.life -= dt; });
-        A.debris = A.debris.filter((d) => d.life > 0);
+        prune(A.debris, (d) => d.life > 0);
 
         if (A.on > 0) {
           A.on -= dt;
@@ -1212,7 +1249,7 @@
             // shield: bullets near you or near a gauntlet get swatted
             for (const b of S.eb) {
               const def = A.stance === "defence", sr = def ? AB.defence.shieldRadius : AB.shieldRadius, br = def ? AB.defence.blockRadius : 70;
-              if (d2(b, p) < sr * sr || A.arms.some((a) => a.mode !== "hidden" && d2(b, a) < br * br)) { b.gone = true; boom(b.x, b.y, def ? ["#ffffff", "#5b7cff"] : ["#ffffff", "#ff3b3b"], 3, 110, [2, 4]); }
+              if (d2(b, p) < sr * sr || A.arms.some((a) => a.mode !== "hidden" && d2(b, a) < br * br)) { b.gone = true; boom(b.x, b.y, def ? C_BLOCK_DEF : C_BLOCK_ATK, 3, 110, SMALL); }
             }
             for (const e of S.enemies) if (!e.gone && !e.grabbed && d2(e, p) < 105 * 105) {   // too close to you: swatted away into another enemy, or ripped apart
               const o = Math.random() < AB.smackChance ? nearestOther(e.x, e.y, e) : null;
@@ -1231,15 +1268,20 @@
       }
 
       // ---------- Drawing the ability ----------
+      let portalImg = null;
       function drawPortal() {
         const A = S.ab, k = A.open;
         if (!AB || k < 0.02) return;
         const { x, y } = portalPos(), t = performance.now() / 1000;
         ctx.save();
         ctx.globalAlpha = Math.min(1, k * 1.4);
-        const g = ctx.createRadialGradient(x, y, 4, x, y, 110 * k);
-        g.addColorStop(0, "#0a0015"); g.addColorStop(0.55, "#3a0f6e"); g.addColorStop(0.85, "#b18cff"); g.addColorStop(1, "rgba(177,140,255,0)");
-        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 112 * k, 38 * k, 0, 0, Math.PI * 2); ctx.fill();
+        if (!portalImg) portalImg = makeImage(228, 80, (g2) => {
+          const g = g2.createRadialGradient(114, 40, 4, 114, 40, 110);
+          g.addColorStop(0, "#0a0015"); g.addColorStop(0.55, "#3a0f6e"); g.addColorStop(0.85, "#b18cff"); g.addColorStop(1, "rgba(177,140,255,0)");
+          g2.fillStyle = g; g2.beginPath(); g2.ellipse(114, 40, 112, 38, 0, 0, Math.PI * 2); g2.fill();
+        });
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(portalImg, x - 114 * k, y - 40 * k, 228 * k, 80 * k);
         ctx.lineWidth = 3;
         for (let i = 0; i < 3; i++) {
           ctx.strokeStyle = ["#ff4fd8", "#b18cff", "#ffffff"][i];
@@ -1259,15 +1301,60 @@
         defence: { aura: "90,120,255", body: "#141a33", plate: "#26306e", plateEdge: "rgba(150,175,255,.9)", spike: "#3c4aa0", core: "150,140,255", ring: "#e6e9ff", ringInner: "#7b3bff",
                    palm: "#1b2142", knuckle: "#2b3570", nozzle: "#7b3bff", trim: "#f5f7ff" }
       };
+      // the parts of a gauntlet that never change, drawn once per stance (at 2x so they stay sharp when zoomed)
+      const GB = { x: -66, y: -36, w: 112, h: 72 }, gauntletCache = {};
+      function gauntletImages(stance) {
+        if (gauntletCache[stance]) return gauntletCache[stance];
+        const C = GAUNTLET_COLORS[stance] || GAUNTLET_COLORS.defence;
+        const aura = makeImage(160, 160, (g) => {
+          const r = g.createRadialGradient(80, 80, 10, 80, 80, 80);
+          r.addColorStop(0, `rgba(${C.aura},.5)`); r.addColorStop(1, `rgba(${C.aura},0)`);
+          g.fillStyle = r; g.fillRect(0, 0, 160, 160);
+        });
+        const body = makeImage(GB.w * 2, GB.h * 2, (g) => {
+          g.scale(2, 2); g.translate(-GB.x, -GB.y);
+          // nozzles
+          for (const ny of [-11, 11]) {
+            g.fillStyle = "#0d0a14"; g.fillRect(-62, ny - 8, 14, 16);
+            g.strokeStyle = C.nozzle; g.lineWidth = 2; g.strokeRect(-62, ny - 8, 14, 16);
+            g.fillStyle = "#9fd8ff"; g.fillRect(-63, ny - 4, 3, 8);
+          }
+          // spikes along the top and bottom of the forearm
+          g.fillStyle = C.spike;
+          for (const sx of [-40, -22, -4]) {
+            g.beginPath(); g.moveTo(sx - 6, -20); g.lineTo(sx, -33); g.lineTo(sx + 6, -20); g.fill();
+            g.beginPath(); g.moveTo(sx - 6, 20); g.lineTo(sx, 33); g.lineTo(sx + 6, 20); g.fill();
+          }
+          // forearm armour (tapered), white trim
+          g.beginPath(); g.moveTo(-50, -20); g.lineTo(6, -23); g.lineTo(14, -19); g.lineTo(14, 19); g.lineTo(6, 23); g.lineTo(-50, 20); g.closePath();
+          g.fillStyle = C.body; g.fill();
+          g.strokeStyle = C.trim; g.lineWidth = 2; g.stroke();
+          // plates
+          g.fillStyle = C.plate; g.fillRect(-44, -16, 22, 12); g.fillRect(-44, 4, 22, 12); g.fillRect(-18, -18, 26, 13); g.fillRect(-18, 5, 26, 13);
+          g.strokeStyle = C.plateEdge; g.lineWidth = 1;
+          g.strokeRect(-44, -16, 22, 12); g.strokeRect(-44, 4, 22, 12); g.strokeRect(-18, -18, 26, 13); g.strokeRect(-18, 5, 26, 13);
+          // rivets
+          g.fillStyle = "#f5f7ff";
+          for (const [rx, ry] of [[-47, -12], [-47, 12], [-25, -15], [-25, 15], [4, -15], [4, 15]]) g.fillRect(rx - 1, ry - 1, 3, 3);
+          // wrist ring
+          g.fillStyle = C.ring; g.fillRect(13, -21, 7, 42);
+          g.fillStyle = C.ringInner; g.fillRect(15, -18, 3, 36);
+          // fist: palm block + four knuckles + claws + thumb
+          g.fillStyle = C.palm; g.fillRect(20, -19, 22, 38);
+          g.strokeStyle = C.trim; g.lineWidth = 2; g.strokeRect(20, -19, 22, 38);
+          g.fillStyle = C.knuckle; g.fillRect(24, -26, 12, 8);   // thumb
+          g.strokeRect(24, -26, 12, 8);
+        });
+        return (gauntletCache[stance] = { aura, body });
+      }
       // a detailed mechanical gauntlet: thrusters at the back, armoured forearm, clawed fist at the front
       function drawGauntlet(a) {
         const firing = S.ab.missiles > 0 && a.mode === "barrage", now = performance.now();
         const C = GAUNTLET_COLORS[S.ab.stance] || GAUNTLET_COLORS.defence;
         ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.ang); ctx.scale(AB.size, AB.size);
-        // purple aura
-        const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 80);
-        aura.addColorStop(0, `rgba(${C.aura},.5)`); aura.addColorStop(1, `rgba(${C.aura},0)`);
-        ctx.fillStyle = aura; ctx.fillRect(-80, -80, 160, 160);
+        ctx.imageSmoothingEnabled = true;                // smooth scaling for the ready-made gauntlet image
+        const G = gauntletImages(S.ab.stance);
+        ctx.drawImage(G.aura, -80, -80, 160, 160);
         // thruster flames
         const fl = (0.55 + a.thrust * 0.9) * (0.8 + Math.random() * 0.4);
         for (const ny of [-11, 11]) {
@@ -1276,41 +1363,11 @@
           ctx.fillStyle = "#ffd23f"; ctx.beginPath(); ctx.moveTo(-58, ny - 5); ctx.lineTo(-60 - 26 * fl, ny); ctx.lineTo(-58, ny + 5); ctx.fill();
           ctx.fillStyle = "#bfe6ff"; ctx.beginPath(); ctx.moveTo(-58, ny - 3); ctx.lineTo(-60 - 12 * fl, ny); ctx.lineTo(-58, ny + 3); ctx.fill();
         }
-        // nozzles
-        for (const ny of [-11, 11]) {
-          ctx.fillStyle = "#0d0a14"; ctx.fillRect(-62, ny - 8, 14, 16);
-          ctx.strokeStyle = C.nozzle; ctx.lineWidth = 2; ctx.strokeRect(-62, ny - 8, 14, 16);
-          ctx.fillStyle = "#9fd8ff"; ctx.fillRect(-63, ny - 4, 3, 8);
-        }
-        // spikes along the top and bottom of the forearm
-        ctx.fillStyle = C.spike;
-        for (const sx of [-40, -22, -4]) {
-          ctx.beginPath(); ctx.moveTo(sx - 6, -20); ctx.lineTo(sx, -33); ctx.lineTo(sx + 6, -20); ctx.fill();
-          ctx.beginPath(); ctx.moveTo(sx - 6, 20); ctx.lineTo(sx, 33); ctx.lineTo(sx + 6, 20); ctx.fill();
-        }
-        // forearm armour (tapered), white trim
-        ctx.beginPath(); ctx.moveTo(-50, -20); ctx.lineTo(6, -23); ctx.lineTo(14, -19); ctx.lineTo(14, 19); ctx.lineTo(6, 23); ctx.lineTo(-50, 20); ctx.closePath();
-        ctx.fillStyle = C.body; ctx.fill();
-        ctx.strokeStyle = C.trim; ctx.lineWidth = 2; ctx.stroke();
-        // plates
-        ctx.fillStyle = C.plate; ctx.fillRect(-44, -16, 22, 12); ctx.fillRect(-44, 4, 22, 12); ctx.fillRect(-18, -18, 26, 13); ctx.fillRect(-18, 5, 26, 13);
-        ctx.strokeStyle = C.plateEdge; ctx.lineWidth = 1;
-        ctx.strokeRect(-44, -16, 22, 12); ctx.strokeRect(-44, 4, 22, 12); ctx.strokeRect(-18, -18, 26, 13); ctx.strokeRect(-18, 5, 26, 13);
+        ctx.drawImage(G.body, GB.x, GB.y, GB.w, GB.h);   // armour, plates, rivets, wrist ring, palm
         // glowing core line
         const pulse = 0.6 + Math.sin(now / 120) * 0.4;
         ctx.fillStyle = `rgba(${C.core},${0.5 + pulse * 0.5})`; ctx.fillRect(-46, -2, 54, 4);
         ctx.fillStyle = "#ffffff"; ctx.fillRect(-46, -1, 54 * pulse, 2);
-        // rivets
-        ctx.fillStyle = "#f5f7ff";
-        for (const [rx, ry] of [[-47, -12], [-47, 12], [-25, -15], [-25, 15], [4, -15], [4, 15]]) ctx.fillRect(rx - 1, ry - 1, 3, 3);
-        // wrist ring
-        ctx.fillStyle = C.ring; ctx.fillRect(13, -21, 7, 42);
-        ctx.fillStyle = C.ringInner; ctx.fillRect(15, -18, 3, 36);
-        // fist: palm block + four knuckles + claws + thumb
-        ctx.fillStyle = C.palm; ctx.fillRect(20, -19, 22, 38);
-        ctx.strokeStyle = C.trim; ctx.lineWidth = 2; ctx.strokeRect(20, -19, 22, 38);
-        ctx.fillStyle = C.knuckle; ctx.fillRect(24, -26, 12, 8);   // thumb
-        ctx.strokeRect(24, -26, 12, 8);
         const curl = a.grip;
         for (let i = 0; i < 4; i++) {
           const ky = -16 + i * 8.5;
@@ -1383,19 +1440,73 @@
       const fieldTransform = () => (LAND ? ctx.setTransform(0, 1, -1, 0, H, 0) : ctx.setTransform(1, 0, 0, 1, 0, 0));
       // draw something (a face, a number) so it stays upright on screen whatever the orientation
       const upright = (x, y, fn) => { ctx.save(); ctx.translate(x, y); if (LAND) ctx.rotate(-Math.PI / 2); fn(); ctx.restore(); };
+      // Text (with its shadow) is drawn once into a small image and reused until the words change,
+      // e.g. the score is only redrawn when the number goes up.
+      const textCache = new Map(), fontReady = {};
+      function textImage(t, c, size) {
+        const key = size + "|" + c + "|" + t;
+        let im = textCache.get(key);
+        if (im) return im;
+        const f = font(size);
+        if (!fontReady[size]) {                            // don't keep images made with the fallback font
+          if (document.fonts && !document.fonts.check(f)) return null;
+          fontReady[size] = true;
+        }
+        if (textCache.size > 400) textCache.clear();       // old scores etc. pile up: start fresh now and then
+        ctx.font = f;
+        const m = ctx.measureText(t), asc = Math.ceil(m.actualBoundingBoxAscent || size) + 1, desc = Math.ceil(m.actualBoundingBoxDescent || 0) + 1;
+        const w = Math.ceil(m.width) + 4, h = asc + desc + 2;
+        im = document.createElement("canvas"); im.width = Math.max(1, w); im.height = Math.max(1, h);
+        const g = im.getContext("2d");
+        g.font = f; g.textBaseline = "alphabetic";
+        g.fillStyle = "#000"; g.fillText(t, 2, asc + 2); g.fillStyle = c; g.fillText(t, 0, asc);
+        im.asc = asc; im.tw = m.width;
+        textCache.set(key, im);
+        return im;
+      }
       const txt = (t, x, y, c = "#fff", size = 14, align = "left") => {
-        ctx.font = font(size); ctx.textAlign = align; ctx.fillStyle = "#000"; ctx.fillText(t, x + 2, y + 2); ctx.fillStyle = c; ctx.fillText(t, x, y);
+        const im = textImage(String(t), c, size);
+        if (!im) { ctx.font = font(size); ctx.textAlign = align; ctx.fillStyle = "#000"; ctx.fillText(t, x + 2, y + 2); ctx.fillStyle = c; ctx.fillText(t, x, y); return; }
+        const ox = align === "center" ? im.tw / 2 : align === "right" ? im.tw : 0;
+        ctx.drawImage(im, Math.round(x - ox), Math.round(y - im.asc));
       };
-      function drawBg() {
-        const g = ctx.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, "#02030f"); g.addColorStop(1, "#0b1033");
-        ctx.fillStyle = g; ctx.fillRect(-80, -80, W + 160, H + 160);
-        const par = (S.p.x - W / 2);
-        nebulas.forEach((n) => {
-          const r = ctx.createRadialGradient(n.x - par * 0.03, n.y, 0, n.x - par * 0.03, n.y, n.r);
-          r.addColorStop(0, `rgba(${n.c},.16)`); r.addColorStop(1, `rgba(${n.c},0)`);
-          ctx.fillStyle = r; ctx.fillRect(n.x - n.r - par * 0.03, n.y - n.r, n.r * 2, n.r * 2);
+      // particles: grouped by colour and 4 fade levels, each group drawn in a single fill
+      const partGroups = new Map();
+      function drawParts() {
+        partGroups.forEach((g) => { g.length = 0; });
+        for (const q of S.parts) {
+          const lv = Math.max(1, Math.ceil(Math.min(1, (q.life / (q.max || 0.9)) * 2) * 4)), k = q.c + lv;
+          let g = partGroups.get(k);
+          if (!g) { g = []; g.c = q.c; g.a = lv / 4; partGroups.set(k, g); }
+          g.push(q);
+        }
+        partGroups.forEach((g) => {
+          if (!g.length) return;
+          ctx.globalAlpha = g.a; ctx.fillStyle = g.c; ctx.beginPath();
+          for (const q of g) ctx.rect(q.x, q.y, q.s, q.s);
+          ctx.fill();
         });
+        ctx.globalAlpha = 1;
+      }
+      let bgGrad = null, lowGrad = null;
+      const nebulaImg = {};
+      function drawBg() {
+        if (!bgGrad || bgGrad.h !== H) {
+          bgGrad = ctx.createLinearGradient(0, 0, 0, H); bgGrad.h = H;
+          bgGrad.addColorStop(0, "#02030f"); bgGrad.addColorStop(1, "#0b1033");
+        }
+        ctx.fillStyle = bgGrad; ctx.fillRect(-80, -80, W + 160, H + 160);
+        const par = (S.p.x - W / 2);
+        ctx.imageSmoothingEnabled = true;                // soft glows: smooth when stretched
+        nebulas.forEach((n) => {
+          const img = nebulaImg[n.c] || (nebulaImg[n.c] = makeImage(128, 128, (g) => {
+            const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+            r.addColorStop(0, `rgba(${n.c},.16)`); r.addColorStop(1, `rgba(${n.c},0)`);
+            g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+          }));
+          ctx.drawImage(img, n.x - n.r - par * 0.03, n.y - n.r, n.r * 2, n.r * 2);
+        });
+        ctx.imageSmoothingEnabled = false;
         const P = S.planet, px = P.x - par * 0.05;
         ctx.globalAlpha = 0.45; ctx.fillStyle = P.c; ctx.beginPath(); ctx.arc(px, P.y, P.r, 0, Math.PI * 2); ctx.fill();
         ctx.globalAlpha = 0.25; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(px + P.r * 0.3, P.y - P.r * 0.2, P.r, 0, Math.PI * 2); ctx.fill();
@@ -1404,7 +1515,9 @@
         layers.forEach((l, i) => {
           ctx.fillStyle = ["#4b5490", "#a9b0e0", "#ffffff"][i];
           const off = par * [0.04, 0.09, 0.16][i], stretch = S.p.boosting ? 4 : 1;
-          l.forEach((s) => ctx.fillRect(Math.floor(s.x - off), Math.floor(s.y), s.s, s.s * (i === 2 ? 3 : 1) * stretch));
+          ctx.beginPath();                               // all stars of one layer in a single fill
+          l.forEach((s) => ctx.rect(Math.floor(s.x - off), Math.floor(s.y), s.s, s.s * (i === 2 ? 3 : 1) * stretch));
+          ctx.fill();
         });
         // boost speed lines
         ctx.fillStyle = "rgba(255,255,255,.35)";
@@ -1505,21 +1618,26 @@
         drawAbilityHud(by);
         // permanent upgrades owned (small dots)
         let ux = 116;
-        Object.keys(UPGRADES).forEach((k) => {
+        UPG_KEYS.forEach((k) => {
           const n = k === "gun" ? 0 : S.perm[k];
           for (let i = 0; i < n; i++) { ctx.fillStyle = UPGRADES[k].color; ctx.fillRect(ux, by + 42, 6, 6); ux += 8; }
         });
         // temporary pickups with timers
-        const T = [["spread", "G", "#2bd96b"], ["dmg", "2X", "#ffd23f"], ["rapid", "R", "#b18cff"], ["shield", "S", "#33e1ff"]].filter(([k]) => S.tmp[k] > 0);
-        T.forEach(([k, l, c], i) => {
+        let i = 0;
+        for (const [k, l, c] of TMP_HUD) {
+          if (!(S.tmp[k] > 0)) continue;
           const x = SW - 210 + (i % 2) * 104, y = by + 16 + Math.floor(i / 2) * 24;
           txt(l, x, y + 9, c, 9);
           ctx.fillStyle = "#262d66"; ctx.fillRect(x + 30, y, 64, 9);
           ctx.fillStyle = c; ctx.fillRect(x + 30, y, 64 * Math.min(1, S.tmp[k] / TEMP_TIME[k]), 9);
-        });
+          i++;
+        }
         // boss health bars
-        const live = S.bosses.filter((B) => !B.dying), multi = live.length > 1;
-        live.forEach((B, i) => {
+        let nLive = 0; for (const B of S.bosses) if (!B.dying) nLive++;
+        const multi = nLive > 1;
+        i = 0;
+        for (const B of S.bosses) {
+          if (B.dying) continue;
           const y = multi ? 74 + i * 22 : 84, x0 = multi ? 150 : 60, w = SW - x0 - 60;
           if (multi) txt(B.name.replace("MEGA ", ""), 60, y + 14, B.color, 8);
           else txt(B.name, SW / 2, y, "#ff4fd8", 9, "center");
@@ -1527,7 +1645,8 @@
           ctx.fillStyle = "#262d66"; ctx.fillRect(x0, yb, w, 10);
           ctx.fillStyle = B.hp / B.maxHp < 0.3 ? "#ff3b3b" : B.color; ctx.fillRect(x0, yb, w * Math.max(0, B.hp / B.maxHp), 10);
           ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(x0 - 1, yb - 1, w + 2, 12);
-        });
+          i++;
+        }
         if (S.warnT > 0 && Math.floor(S.warnT * 4) % 2) {
           ctx.fillStyle = "rgba(255,59,59,.22)"; ctx.fillRect(0, SH / 2 - 150, SW, 40);
           txt("!! WARNING !!", SW / 2, SH / 2 - 122, "#ff3b3b", 16, "center");
@@ -1576,16 +1695,19 @@
         S.eb.forEach((b) => { ctx.fillStyle = b.c; ctx.fillRect(b.x - 6, b.y - 6, 12, 12); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 3, b.y - 3, 6, 6); });
         drawShip();
         S.rings.forEach((r) => { ctx.globalAlpha = Math.max(0, r.life / r.total); ctx.strokeStyle = r.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke(); });
-        S.parts.forEach((q) => { ctx.globalAlpha = Math.min(1, (q.life / (q.max || 0.9)) * 2); ctx.fillStyle = q.c; ctx.fillRect(q.x, q.y, q.s, q.s); });
-        ctx.globalAlpha = 1;
+        drawParts();
         S.texts.forEach((t) => { ctx.globalAlpha = Math.min(1, t.life); upright(t.x, t.y, () => txt(t.txt, 0, 0, t.c, t.size)); });
         ctx.globalAlpha = 1;
         ctx.restore();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (S.flash > 0) { ctx.globalAlpha = Math.min(1, S.flash * 1.2); ctx.fillStyle = S.flashC; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; }
         if (S.p.hp === 1 && !S.p.dead) {          // low health: red pulse at the edges
-          const a = 0.25 + Math.sin(performance.now() / 160) * 0.15, v = ctx.createRadialGradient(SW / 2, SH / 2, Math.min(SW, SH) * 0.3, SW / 2, SH / 2, Math.max(SW, SH) * 0.75);
-          v.addColorStop(0, "rgba(255,59,59,0)"); v.addColorStop(1, `rgba(255,59,59,${a})`); ctx.fillStyle = v; ctx.fillRect(0, 0, SW, SH);
+          const a = 0.25 + Math.sin(performance.now() / 160) * 0.15;
+          if (!lowGrad || lowGrad.k !== SW + "x" + SH) {
+            lowGrad = ctx.createRadialGradient(SW / 2, SH / 2, Math.min(SW, SH) * 0.3, SW / 2, SH / 2, Math.max(SW, SH) * 0.75); lowGrad.k = SW + "x" + SH;
+            lowGrad.addColorStop(0, "rgba(255,59,59,0)"); lowGrad.addColorStop(1, "rgba(255,59,59,1)");
+          }
+          ctx.globalAlpha = a; ctx.fillStyle = lowGrad; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1;
         }
         drawHud();
       }
