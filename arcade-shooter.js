@@ -767,7 +767,7 @@
         for (const k in S.tmp) S.tmp[k] = Math.max(0, S.tmp[k] - dt);
 
         if (!p.dead) { if (!asCrack) { p.fire -= dt; if (p.fire <= 0) { shoot(); p.fire = fireGap(); } } }
-        else { p.dead += dt; if (p.dead > 1.8 && !S.over) { S.over = true; running = false; api.gameOver(S.score, "REACHED WAVE " + S.wave); } }
+        else { p.dead += dt; if (p.dead > 1.8 && !S.over) { S.over = true; running = false; api.gameOver(S.score, "REACHED WAVE " + S.wave, { wave: S.wave }); } }
 
         // waves
         if (S.state === "break") { S.stateT -= dt; if (S.stateT <= 0) nextWave(); }
@@ -3470,6 +3470,7 @@
           }
         },
         // testing helper: jump straight to a wave (ARCADE.wave(n) in the browser console)
+        progress: () => ({ score: S.score, wave: S.wave }),   // live score, checked by the server every 10 s (accounts.js)
         _wave(n) { S.wave = n - 1; S.enemies = []; S.queue = []; S.bosses = []; S.state = "break"; S.stateT = 0.01; S.t = S.t || 0.001; },
         _clear() { S.queue = []; S.enemies = []; S.bosses = []; S.state = "fight"; S.t = S.t || 0.001; },
         _debug() { return { paused, running, state: S.state, wave: S.wave, t: S.t, ab: { on: S.ab.on, cd: S.ab.cd, missiles: S.ab.missiles, stats: S.ab.stats, modes: S.ab.arms.map((a) => a.mode), moves: S.ab.moveLog, stance: S.ab.stance, tearCd: S.ab.tearCd },

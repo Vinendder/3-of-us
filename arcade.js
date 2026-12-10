@@ -34,7 +34,11 @@
   const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true,
     orient: isTouch && innerWidth > innerHeight ? "landscape" : "portrait" }, store.get("friends-arcade", {}));
   const saveSettings = () => store.set("friends-arcade", settings);
-  const hiScores = store.get("friends-arcade-hi", {});
+  const hiScores = store.get("friends-arcade-hi", {});         // guest high scores (this device only)
+  const ACC = window.ACCOUNTS || null;                          // accounts.js: signed-in players keep their scores online
+  const me = () => (ACC && ACC.user()) || null;
+  const hiFor = (id) => (me() ? ACC.best(id) : hiScores[id] || 0);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const pad = (n, l = 6) => String(Math.max(0, Math.floor(n))).padStart(l, "0");
 
   // ---------- Pixel art (characters -> coloured squares) ----------
@@ -369,7 +373,21 @@
         <button class="ar-card" data-game="shooter">${svgArt(ART.ship)}<h3>FACE<br>INVADERS</h3>
           <p>Blast waves of our faces from the sky. Grab power-ups!</p><span class="hi" data-hi="shooter"></span><span class="go">PLAY &gt;</span></button>
       </div>
+      <div class="ar-acct">
+        <span class="who" data-who></span>
+        <button class="ar-pbtn cyan" data-ar="account" data-acct-btn>SIGN IN</button>
+        <button class="ar-pbtn" data-ar="board">🏆 LEADERBOARD</button>
+      </div>
       <p class="ar-hint">${isTouch ? "Tap a game to start" : "Mouse, keyboard or touch · ESC to go back"}</p>
+    </section>
+    <section class="ar-screen ar-board" data-screen="board" hidden>
+      <h2 class="ar-h2">HIGH SCORES</h2>
+      <div class="ar-btabs" role="tablist">
+        <button role="tab" data-board="runner">FRIENDSHIP RUNNER</button>
+        <button role="tab" data-board="shooter">FACE INVADERS</button>
+      </div>
+      <ol class="ar-lb" data-lb></ol>
+      <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn cyan" data-ar="account" data-acct-btn>SIGN IN</button></div>
     </section>
     <section class="ar-screen ar-select" data-screen="select" hidden>
       <h2 class="ar-h2">PLAYER SELECT</h2>
@@ -388,6 +406,9 @@
         <div class="ar-over" data-over hidden></div>
       </div>
     </section>
+    <div class="ar-modal" data-acct hidden>
+      <div class="ar-jbox ar-abox" role="dialog" aria-label="Player account"></div>
+    </div>
     <div class="ar-juke" hidden>
       <div class="ar-jbox" role="dialog" aria-label="Arcade music">
         <div class="ar-jhead"><h2>♪ JUKEBOX</h2><button data-ar="jclose" aria-label="Close">✕</button></div>
@@ -464,7 +485,100 @@
     });
     setContext(name === "game" ? "game" : "menu");
   }
-  function renderHi() { $$("[data-hi]", root).forEach((el) => (el.textContent = `HI-SCORE ${pad(hiScores[el.dataset.hi] || 0)}`)); }
+  function renderHi() { $$("[data-hi]", root).forEach((el) => (el.textContent = `HI-SCORE ${pad(hiFor(el.dataset.hi))}`)); renderAcct(); }
+
+  // ---------- Accounts + leaderboard (accounts.js) ----------
+  const acctEl = $("[data-acct]", root);
+  let acctTab = "in", acctBusy = false, boardGame = "shooter", boardReq = 0;
+  // the current ranked run (signed-in players): the server times it and checks the score every 10 s
+  let run = null;
+  setInterval(() => {
+    if (!run || !game || paused || overState === "over" || !game.progress) return;
+    const p = game.progress(); run.ping(p.score, p.wave);
+  }, 10000);
+  const NOT_RANKED = (why) => `✖ NOT RANKED — ${String(why || "").toUpperCase()}`;
+  function renderAcct() {
+    const u = me();
+    $$("[data-acct-btn]", root).forEach((b) => { b.textContent = u ? "ACCOUNT" : "SIGN IN"; b.hidden = !ACC; });
+    $$("[data-ar=board]", root).forEach((b) => (b.hidden = !ACC));
+    const who = $("[data-who]", root);
+    if (who) who.innerHTML = !ACC ? "" : u ? `PLAYER <b>${esc(u.username.toUpperCase())}</b>` : "PLAYING AS <b>GUEST</b>";
+  }
+  function openAcct(tab) {
+    if (!ACC) return;
+    if (tab) acctTab = tab;
+    acctEl.hidden = false; drawAcct("");
+    $("input, button.ar-pbtn", acctEl)?.focus();
+  }
+  function closeAcct() { acctEl.hidden = true; }
+  let acctMsg = ["", false];
+  function drawAcct(msg, good = false) {
+    if (msg === undefined) [msg, good] = acctMsg; else acctMsg = [msg, good];
+    const box = $(".ar-abox", acctEl), u = me();
+    const head = `<div class="ar-jhead"><h2>${u ? "★ PLAYER" : "★ PLAYERS"}</h2><button data-ar="aclose" aria-label="Close">✕</button></div>`;
+    const note = `<p class="ar-amsg${good ? " good" : ""}" role="status">${esc(msg)}</p>`;
+    if (u) {
+      box.innerHTML = head + `<p class="ar-aname">${esc(u.username.toUpperCase())}</p>
+        <div class="ar-abests"><span>RUNNER<b>${pad(ACC.best("runner"))}</b></span><span>INVADERS<b>${pad(ACC.best("shooter"))}</b></span></div>
+        ${note}<p class="ar-asmall">Your best scores are saved online and follow you to any phone or computer.</p>
+        <div class="ar-row"><button class="ar-pbtn" data-ar="board">🏆 LEADERBOARD</button><button class="ar-pbtn red" data-ar="signout">SIGN OUT</button></div>`;
+      return;
+    }
+    const up = acctTab === "up";
+    box.innerHTML = head + `<div class="ar-btabs"><button data-atab="in" aria-selected="${!up}">SIGN IN</button><button data-atab="up" aria-selected="${up}">NEW PLAYER</button></div>
+      <form class="ar-aform" data-aform novalidate>
+        <label>NAME<input name="name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="16" placeholder="3-16 letters, numbers or _"></label>
+        <label>PASSWORD<input name="pw" type="password" autocomplete="${up ? "new-password" : "current-password"}" placeholder="${up ? `at least ${ACC.MIN_PASSWORD} characters` : ""}"></label>
+        ${up ? `<label>PASSWORD AGAIN<input name="pw2" type="password" autocomplete="new-password"></label>` : ""}
+        ${note}
+        <button class="ar-pbtn green" type="submit"${acctBusy ? " disabled" : ""}>${acctBusy ? "…" : up ? "CREATE PLAYER" : "SIGN IN"}</button>
+      </form>
+      <p class="ar-asmall">${up ? "No email needed. Only games played while signed in count for the leaderboard." : "No email needed."} Forgot your password? Ask Vinendder to reset it.</p>`;
+  }
+  async function submitAcct(form) {
+    if (acctBusy) return;
+    const f = new FormData(form), name = f.get("name"), pw = f.get("pw"), up = acctTab === "up";
+    if (up && pw !== f.get("pw2")) return drawAcct("THE PASSWORDS DON'T MATCH"), refill(form, name);
+    acctBusy = true; drawAcct(up ? "CREATING…" : "SIGNING IN…", true); refill($("[data-aform]", acctEl), name, pw);
+    try {
+      const u = up ? await ACC.signUp(name, pw) : await ACC.signIn(name, pw);
+      acctBusy = false; SFX.power(); haptic("pick");
+      drawAcct(up ? `WELCOME, ${u.username.toUpperCase()}!` : `WELCOME BACK, ${u.username.toUpperCase()}!`, true);
+    } catch (e) {
+      acctBusy = false; SFX.hurt(); drawAcct(e.message); refill($("[data-aform]", acctEl), name);
+    }
+  }
+  function refill(form, name, pw) {
+    if (!form) return;
+    form.elements.name.value = name || "";
+    if (pw != null) form.elements.pw.value = pw;
+    (name ? form.elements.pw : form.elements.name).focus();
+  }
+  function openBoard(game) {
+    if (!ACC) return;
+    closeAcct();
+    if (game) boardGame = game;
+    show("board"); drawBoard();
+  }
+  async function drawBoard() {
+    const list = $("[data-lb]", root), req = ++boardReq;
+    $$("[data-board]", root).forEach((b) => b.setAttribute("aria-selected", b.dataset.board === boardGame));
+    list.innerHTML = `<li class="msg">LOADING…</li>`;
+    try {
+      const rows = await ACC.leaderboard(boardGame);
+      if (req !== boardReq) return;
+      if (!rows.length) { list.innerHTML = `<li class="msg">NO SCORES YET — BE THE FIRST!</li>`; return; }
+      list.innerHTML = rows.map((r, i) => {
+        const f = FRIENDS.find((x) => x.key === r.pilot);
+        return `<li class="${r.me ? "me" : ""}"><span class="rk">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
+          <span class="nm">${esc(r.username.toUpperCase())}${f ? `<small style="--fc:${f.color}">AS ${esc(f.name.toUpperCase())}</small>` : ""}</span>
+          ${r.wave ? `<span class="wv">W${r.wave}</span>` : ""}<span class="sc">${pad(r.best)}</span></li>`;
+      }).join("");
+    } catch (e) {
+      if (req === boardReq) list.innerHTML = `<li class="msg">${esc(e.message)}</li>`;
+    }
+  }
+  ACC?.onChange(() => { if (open) { renderHi(); if (!acctEl.hidden && !acctBusy) drawAcct(); } });
   function renderChars() {
     $$(".ar-char", root).forEach((b, i) => {
       b.classList.toggle("on", i === charIdx);
@@ -532,7 +646,7 @@
   const api = {
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
-    hi: () => hiScores[gameId] || 0,
+    hi: () => hiFor(gameId),
     haptic, sound, stopSound, loadSounds,
     // dips the arcade music (on = true) for a big moment, and brings it back (on = false)
     duck(on) { try { if (!music.audio.paused) mFade(on ? volume() * 0.12 : volume(), on ? 250 : 900); } catch (e) {} },
@@ -562,12 +676,22 @@
       SFX.power(); haptic("pick");
       return new Promise((res) => { chooseDone = (id) => { hideOver(); document.activeElement?.blur?.(); res(id); }; });
     },
-    gameOver(score, note) {
-      const best = hiScores[gameId] || 0, isNew = score > best;
-      if (isNew) { hiScores[gameId] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
+    gameOver(score, note, info = {}) {
+      const best = hiFor(gameId), isNew = score > best, user = me(), id = gameId;
+      if (!user && isNew) { hiScores[id] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
       SFX.over(); overState = "over";
       showOver(`<h2>GAME OVER</h2><p class="score">SCORE ${pad(score)}</p>${note ? `<p>${note}</p>` : ""}${isNew ? `<p class="new">★ NEW HIGH SCORE! ★</p>` : `<p>HI-SCORE ${pad(best)}</p>`}
+        <p class="ar-cloud" data-cloud>${user ? (isNew ? "☁ SAVING…" : "") : isNew ? "SIGN IN ON THE MENU TO PUT YOUR SCORES ON THE LEADERBOARD" : ""}</p>
         <div class="ar-row"><button class="ar-pbtn green" data-ar="retry">PLAY AGAIN</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`);
+      const r = run; run = null;
+      if (user && r) {
+        const line = (t) => { const el = $("[data-cloud]", overEl); if (el) el.textContent = t; };
+        r.finish(score, info.wave ?? null).then((res) => {
+          if (res.offline) return line("☁ OFFLINE — IT WILL SAVE NEXT TIME YOU'RE ONLINE");
+          if (!res.ranked) return line(NOT_RANKED(res.reason));
+          if (isNew) line(`☁ SAVED TO ${user.username.toUpperCase()}`);
+        });
+      } else if (user && isNew) $("[data-cloud]", overEl).textContent = NOT_RANKED("not a ranked game");
     }
   };
   function showOver(html) { overEl.innerHTML = html; overEl.hidden = false; $("button", overEl)?.focus(); }
@@ -603,6 +727,7 @@
       try { root.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch (e) {}
     }
     paused = false; chooseDone = null;
+    run = me() ? ACC.startRun(gameId, FRIENDS[charIdx].key) : null;
     game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));
     setTimeout(fitCanvas, 120); setTimeout(fitCanvas, 600);    fitCanvas();
     document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
@@ -611,6 +736,7 @@
   }
   function stopGame() {
     if (game) { game.stop(); game = null; }
+    run = null;                                     // a game left early is never finished (and never ranked)
     hideOver(); paused = false; chooseDone = null;
     $(".ar-rotate", root).hidden = true;
     root.classList.remove("ar-immersive");
@@ -645,7 +771,7 @@
   }
   async function closeArcade() {
     if (!open) return;
-    stopGame(); closeJuke(true);
+    stopGame(); closeJuke(true); closeAcct();
     mFade(0, 450, () => music.audio.pause());
     open = false;
     document.documentElement.classList.remove("arcade-cover");
@@ -686,6 +812,15 @@
     if (ch) { const i = +ch.dataset.char; if (i === charIdx) return startGame(); charIdx = i; SFX.select(); return renderChars(); }
     const a = t.closest("[data-ar]")?.dataset.ar;
     if (a === "exit") return closeArcade();
+    if (a === "account") { SFX.select(); return openAcct(); }
+    if (a === "aclose") return closeAcct();
+    if (a === "board") { SFX.select(); return openBoard(); }
+    if (a === "signout") { ACC.signOut(); SFX.select(); acctTab = "in"; return drawAcct("SIGNED OUT", true); }
+    if (t === acctEl) return closeAcct();
+    const at = t.closest("[data-atab]")?.dataset.atab;
+    if (at) { acctTab = at; SFX.select(); const n = $("[data-aform]", acctEl)?.elements.name.value; drawAcct(""); return refill($("[data-aform]", acctEl), n); }
+    const bg = t.closest("[data-board]")?.dataset.board;
+    if (bg) { boardGame = bg; SFX.select(); return drawBoard(); }
     if (a === "juke") return openJuke();
     if (a === "jclose") return closeJuke();
     if (a === "menu" || a === "tomenu") { stopGame(); SFX.select(); return show("menu"), renderHi(); }
@@ -720,6 +855,8 @@
     if (v) { settings.vol = +v.dataset.jvol; saveSettings(); clearInterval(music.fade); music.audio.volume = volume(); renderJuke(); return SFX.select(); }
   });
 
+  root.addEventListener("submit", (e) => { if (e.target.matches("[data-aform]")) { e.preventDefault(); submitAcct(e.target); } });
+
   // Keyboard: ESC steps back, P pauses, arrows/enter on the menus
   addEventListener("keydown", (e) => {
     if (!open) return;
@@ -734,6 +871,8 @@
     if (k === "Escape") {
       e.stopImmediatePropagation(); e.preventDefault();
       if (!juke.hidden) return closeJuke();
+      if (!acctEl.hidden) return closeAcct();
+      if (screen === "board") return show("menu"), renderHi();
       if (screen === "game") return overState === "over" ? (stopGame(), show("menu"), renderHi()) : setPaused(!paused);
       if (screen === "select") return show("menu");
       return closeArcade();
@@ -782,5 +921,7 @@
   }));
 
   // ARCADE.wave(15) in the browser console jumps the running shooter to that wave (handy for testing bosses)
-  window.ARCADE = { open: openArcade, close: closeArcade, wave: (n) => game && game._wave && game._wave(n), clear: () => game && game._clear && game._clear(), debug: () => game && game._debug && game._debug() };
+  // Using a helper turns the current game into a practice game: it is never sent to the leaderboard.
+  const practice = () => run && run.taint("console helper used");
+  window.ARCADE = { open: openArcade, close: closeArcade, wave: (n) => (practice(), game && game._wave && game._wave(n)), clear: () => (practice(), game && game._clear && game._clear()), debug: () => game && game._debug && game._debug() };
 })();

@@ -326,7 +326,8 @@
           removeEventListener("keydown", onKey); removeEventListener("keyup", onKey);
           cv.removeEventListener("pointerdown", onPointer);
         },
-        pause(p) { paused = p; keys.down = false; if (!p) last = performance.now(); }
+        pause(p) { paused = p; keys.down = false; if (!p) last = performance.now(); },
+        progress: () => ({ score: score(), wave: null })     // live score, checked by the server every 10 s (accounts.js)
       };
     }
   };
