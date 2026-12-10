@@ -12,6 +12,25 @@
   const EMAIL_DOMAIN = "players.vinendder.github.io";   // username → "<name>@<this>" behind the scenes; no mail is ever sent
   const NAME_RULE = /^[a-z0-9_]{3,16}$/;
   const MIN_PASSWORD = 6;
+  const BIO_MAX = 160;
+  // TITLES (players pick one for their profile; each has its own animation in arcade.css, .tt-<id> / .au-<id>).
+  // The SERVER decides who has earned what from ONE clean Face Invaders game (_titles in tools/supabase-setup.sql):
+  // keep the ids and rules here in step with it. need = [which progress, which number, target].
+  const TITLES = [
+    { id: "sparkborn",          name: "SPARKBORN",           tier: "TIER I · AWAKENING", rarity: "COMMON",       need: ["any", "kills", 100],       desc: "Kill 100 enemies in one game" },
+    { id: "neon_revenant",      name: "NEON REVENANT",       tier: "TIER I · AWAKENING", rarity: "COMMON",       need: ["any", "bosses", 15],       desc: "Kill 15 bosses in one game" },
+    { id: "crimson_outlaw",     name: "CRIMSON OUTLAW",      tier: "TIER I · AWAKENING", rarity: "COMMON",       need: ["any", "waves", 25],        desc: "Survive 25 waves in one game" },
+    { id: "voidstrider",        name: "VOIDSTRIDER",         tier: "TIER I · AWAKENING", rarity: "UNCOMMON",     need: ["any", "powerups", 25],     desc: "Pick up 25 power-ups in one game" },
+    { id: "solar_wraith",       name: "SOLAR WRAITH",        tier: "TIER I · AWAKENING", rarity: "UNCOMMON",     need: ["any", "lives", 20],        desc: "Lose 20 lives in one game" },
+    { id: "starforged",         name: "STARFORGED",          tier: "TIER II",            rarity: "RARE",         need: ["hard", "kills", 1000],     desc: "Kill 1,000 enemies in one HARD game" },
+    { id: "hollow_crown",       name: "THE HOLLOW CROWN",    tier: "TIER II",            rarity: "RARE",         need: ["hard", "bosses", 150],     desc: "Kill 150 bosses in one HARD game" },
+    { id: "eclipsed_sovereign", name: "ECLIPSED SOVEREIGN",  tier: "TIER II",            rarity: "EPIC",         need: ["hard", "waves", 25],       desc: "Survive 25 waves in one HARD game" },
+    { id: "astral_executioner", name: "ASTRAL EXECUTIONER",  tier: "TIER II",            rarity: "EPIC",         need: ["hard", "powerups", 25],    desc: "Pick up 25 power-ups in one HARD game" },
+    { id: "freedom_unbound",    name: "FREEDOM: UNBOUND",    tier: "TIER V · TRANSCENDENT", rarity: "TRANSCENDENT", need: ["hard", "ganesh", 250],    desc: "Survive 250 waves in one HARD game as Ganesh" },
+    { id: "omniversal_rupture", name: "THE OMNIVERSAL RUPTURE", tier: "TIER V · TRANSCENDENT", rarity: "TRANSCENDENT", need: ["hard", "varun", 250], desc: "Survive 250 waves in one HARD game as Varun" },
+    { id: "godfall",            name: "EX MACHINA: GODFALL", tier: "TIER V · TRANSCENDENT", rarity: "TRANSCENDENT", need: ["hard", "vinendder", 250], desc: "Survive 250 waves in one HARD game as Vinendder" },
+    { id: "point_null",         name: "POINT NULL: ZENITHIA", tier: "SECRET",            rarity: "SECRET",       need: ["hard", "nohit", 1e9],      desc: "???", secret: true }
+  ];
   // ------------------------------
 
   const K_SESSION = "friends-account", K_BEST = "friends-account-best", K_PENDING = "friends-account-pending";
@@ -36,6 +55,9 @@
     if (m.includes("not confirmed") || m.includes("confirm")) return "ACCOUNTS ARE STILL SWITCHED OFF (EMAIL CONFIRM IS ON)";
     if (m.includes("rate limit") || status === 429) return "TOO MANY TRIES — WAIT A MINUTE";
     if (m.includes("database error saving new user")) return "THAT NAME CAN'T BE USED";
+    for (const t of ["bad icon", "title locked", "you cannot rate yourself", "finish a game before rating players", "too many ratings",
+      "no such player", "hard mode is not out yet", "too many runs", "banned"]) if (m.includes(t)) return t.toUpperCase();
+    if (status === 404 || m.includes("could not find the function")) return "THE SERVER NEEDS THE NEW SETUP SCRIPT";
     return "SOMETHING WENT WRONG — TRY AGAIN";
   };
   async function call(path, { method = "GET", body, auth = false, headers = {} } = {}) {
@@ -108,10 +130,13 @@
   }
 
   // ---------- Scores ----------
-  function setBest(game, v) {
+  // my best per game + mode (any pilot), cached for the menu and the in-game HI
+  const bestKey = (game, mode = "normal") => (mode === "normal" ? game : game + ":" + mode);
+  function setBest(game, v, mode = "normal") {
     if (!session) return;
+    const k = bestKey(game, mode);
     bests.uid = session.user.id;
-    bests[game] = Math.max(bests[game] || 0, v || 0);
+    bests[k] = Math.max(bests[k] || 0, v || 0);
     store.set(K_BEST, bests);
   }
   // loads my bests from the server and sends anything that was saved while offline
@@ -119,18 +144,18 @@
     if (!session) return;
     try {
       await flush();
-      const rows = await call(`/rest/v1/scores?select=game,best&player_id=eq.${session.user.id}`, { auth: true });
-      (rows || []).forEach((r) => setBest(r.game, r.best));
+      const rows = await call(`/rest/v1/bests?select=game,mode,best&player_id=eq.${session.user.id}`, { auth: true });
+      (rows || []).forEach((r) => setBest(r.game, r.best, r.mode));
       changed();
     } catch (e) {}
   }
   // A run = one game, timed by the server. startRun() right when the game starts; run.ping(score, wave) while playing;
   // run.finish(score, wave) at game over → { ranked, best, reason, offline }. run.taint(why) = never send it (console helpers).
-  function startRun(game, pilot) {
+  function startRun(game, pilot, mode = "normal") {
     if (!session) return null;
     const uid = session.user.id;
-    const run = { id: null, game, tainted: null, flag: null, error: null, done: false };
-    run.ready = call("/rest/v1/rpc/start_run", { method: "POST", auth: true, body: { p_game: game, p_pilot: pilot } })
+    const run = { id: null, game, mode, tainted: null, flag: null, error: null, done: false };
+    run.ready = call("/rest/v1/rpc/start_run", { method: "POST", auth: true, body: { p_game: game, p_pilot: pilot, p_mode: mode } })
       .then((id) => (run.id = id)).catch((e) => (run.error = e));
     let busy = false;
     run.ping = async (score, wave = null) => {
@@ -143,45 +168,70 @@
       } catch (e) {} finally { busy = false; }
     };
     run.taint = (why) => { run.tainted = run.tainted || why; };
-    run.finish = async (score, wave = null) => {
+    run.finish = async (score, wave = null, stats = null) => {
       if (run.done) return { ranked: false, reason: "already finished" };
       run.done = true;
       if (run.tainted) return { ranked: false, reason: run.tainted };
       await run.ready;
       if (!run.id) return { ranked: false, reason: run.error && run.error.offline ? "offline when the game started" : "the server didn't start this game" };
-      const body = { p_run: run.id, p_score: Math.floor(score), p_wave: wave };
-      try { return gotResult(run.game, await call("/rest/v1/rpc/finish_run", { method: "POST", auth: true, body })); }
+      const body = { p_run: run.id, p_score: Math.floor(score), p_wave: wave, p_stats: stats };
+      try { return gotResult(run.game, run.mode, await call("/rest/v1/rpc/finish_run", { method: "POST", auth: true, body })); }
       catch (e) {
         if (!e.offline) return { ranked: false, reason: e.message };
         if (pending.uid !== uid) pending = { uid, finishes: [] };
-        (pending.finishes = pending.finishes || []).push({ game: run.game, run: run.id, score: body.p_score, wave });
+        (pending.finishes = pending.finishes || []).push({ game: run.game, mode: run.mode, run: run.id, score: body.p_score, wave, stats });
         store.set(K_PENDING, pending);
         return { ranked: false, offline: true };
       }
     };
     return run;
   }
-  function gotResult(game, r) {
+  function gotResult(game, mode, r) {
     r = r || {};
-    if (r.best != null) setBest(game, r.best);
+    if (r.best != null) setBest(game, r.best, mode);
+    boardCache.clear();                                  // the boards may have changed
     changed();
-    return { ranked: !!r.ranked, best: bests[game] || 0, reason: r.reason || null };
+    return { ranked: !!r.ranked, best: bests[bestKey(game, mode)] || 0, rank: r.rank || null, reason: r.reason || null };
   }
   // game overs that happened offline (the server still checks them against its own clock)
   async function flush() {
     if (!session || pending.uid !== session.user.id || !(pending.finishes || []).length) return;
     while (pending.finishes.length) {
       const f = pending.finishes[0];
-      try { gotResult(f.game, await call("/rest/v1/rpc/finish_run", { method: "POST", auth: true, body: { p_run: f.run, p_score: f.score, p_wave: f.wave } })); }
+      try { gotResult(f.game, f.mode || "normal", await call("/rest/v1/rpc/finish_run", { method: "POST", auth: true, body: { p_run: f.run, p_score: f.score, p_wave: f.wave, p_stats: f.stats || null } })); }
       catch (e) { if (e.offline) return; }
       pending.finishes.shift(); store.set(K_PENDING, pending);
     }
   }
-  // top players for one game: [{ username, best, wave, pilot, me }]
-  async function leaderboard(game, limit = 25) {
-    const rows = await call(`/rest/v1/scores?select=best,wave,pilot,player_id,players!inner(username,banned)&players.banned=is.false&game=eq.${encodeURIComponent(game)}&best=gt.0&order=best.desc,updated_at.asc&limit=${limit}`);
-    const me = session && session.user.id;
-    return (rows || []).map((r) => ({ username: (r.players && r.players.username) || "?", best: r.best, wave: r.wave, pilot: r.pilot, me: r.player_id === me }));
+  // ---------- Leaderboards ----------
+  // game → mode (normal / hard) → pilot (null = overall) → period (all / week).
+  // → { rows: [{ rank, username, icon, title, pilot, score, wave, secs, me }], me: { rank, score, ... } | null, total }
+  // Answers are kept for 20 s so flipping between tabs doesn't ask the server again.
+  const boardCache = new Map();
+  async function leaderboard({ game, mode = "normal", pilot = null, period = "all" }, fresh) {
+    const key = [game, mode, pilot, period, session ? session.user.id : ""].join("|"), hit = boardCache.get(key);
+    if (hit && !fresh && Date.now() - hit.t < 20000) return hit.v;
+    const v = await call("/rest/v1/rpc/leaderboard", { method: "POST", auth: !!session,
+      body: { p_game: game, p_mode: mode, p_pilot: pilot, p_period: period, p_limit: 25 } });
+    const out = { rows: (v && v.rows) || [], me: (v && v.me) || null, total: (v && v.total) || 0 };
+    boardCache.set(key, { t: Date.now(), v: out });
+    return out;
+  }
+
+  // ---------- Profiles ----------
+  // → { username, icon, title, bio, joined, me, rating: { avg, count }, mine, achievements: [ids], stats: { games, secs, fav }, bests: [...] }
+  async function profile(name) {
+    return call("/rest/v1/rpc/get_profile", { method: "POST", auth: !!session, body: { p_username: String(name || "").toLowerCase() } });
+  }
+  async function setProfile({ icon, title, bio }) {
+    if (!session) throw new Error("NOT SIGNED IN");
+    await call("/rest/v1/rpc/set_profile", { method: "POST", auth: true, body: { p_icon: icon, p_title: title || null, p_bio: String(bio || "").slice(0, BIO_MAX) } });
+    boardCache.clear();
+  }
+  // stars: 0.1 – 5.0, or null to take the rating back → { avg, count, mine }
+  async function rate(name, stars) {
+    if (!session) throw new Error("SIGN IN TO RATE PLAYERS");
+    return call("/rest/v1/rpc/rate_player", { method: "POST", auth: true, body: { p_username: name, p_stars: stars } });
   }
 
   addEventListener("online", refresh);
@@ -189,9 +239,9 @@
 
   window.ACCOUNTS = {
     user: () => (session ? session.user : null),
-    best: (game) => (session && bests.uid === session.user.id ? bests[game] || 0 : 0),
-    signUp, signIn, signOut, startRun, refresh, leaderboard,
+    best: (game, mode = "normal") => (session && bests.uid === session.user.id ? bests[bestKey(game, mode)] || 0 : 0),
+    signUp, signIn, signOut, startRun, refresh, leaderboard, profile, setProfile, rate,
     onChange: (f) => listeners.add(f),
-    MIN_PASSWORD
+    MIN_PASSWORD, BIO_MAX, TITLES
   };
 })();

@@ -70,6 +70,7 @@
 
       // ---- Effects ----
       function burst(x, y, colors, n = 10, sp = 220) {
+        if (api.low && api.low()) n = Math.ceil(n * 0.35);              // LOW GFX: fewer bits
         for (let i = 0; i < n; i++) { const a = rnd(0, Math.PI * 2), v = rnd(sp * 0.3, sp); S.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: rnd(0.35, 0.8), c: pick(colors), s: Math.random() < 0.4 ? 6 : 4 }); }
       }
       const say = (txt, x, y, c = "#ffd23f") => S.texts.push({ txt, x, y, c, life: 1 });
@@ -92,11 +93,13 @@
         burst(PX, S.y - 30, ["#ff3b3b", "#ffd23f", "#fff"], 16, 300);
         if (S.lives <= 0) { S.dead = 0.001; S.vy = -700; S.onGround = false; }
       }
+      // removes dead things in place (no new array every frame)
+      function prune(list, keep) { let j = 0; for (let i = 0; i < list.length; i++) if (keep(list[i])) list[j++] = list[i]; list.length = j; }
       function update(dt) {
         S.parts.forEach((p) => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.life -= dt; });
-        S.parts = S.parts.filter((p) => p.life > 0);
+        prune(S.parts, (p) => p.life > 0);
         S.texts.forEach((t) => { t.y -= 40 * dt; t.life -= dt * 0.8; });
-        S.texts = S.texts.filter((t) => t.life > 0);
+        prune(S.texts, (t) => t.life > 0);
         S.shake = Math.max(0, S.shake - dt);
 
         if (S.countdown > 0) { S.countdown -= dt; S.scroll += 60 * dt; S.legT += dt * 4; if (S.countdown <= 0) SFX.select(); return; }
@@ -151,22 +154,31 @@
       const score = () => Math.floor(S.dist / 10) + S.coins * 25 + S.bonus;
 
       // ---- Drawing ----
-      function drawSky() {
-        const g = ctx.createLinearGradient(0, 0, 0, GROUND);
+      // the sky gradient and the striped sun never change: drawn once into images, then just copied each frame
+      let skyImg = null, sunImg = null;
+      const SUN_R = 120;
+      function bakeSky() {
+        skyImg = document.createElement("canvas"); skyImg.width = W; skyImg.height = GROUND;
+        let x = skyImg.getContext("2d"), g = x.createLinearGradient(0, 0, 0, GROUND);
         g.addColorStop(0, "#050822"); g.addColorStop(0.55, "#1b1550"); g.addColorStop(0.85, "#5a1a6e"); g.addColorStop(1, "#ff3b7a");
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, GROUND);
+        x.fillStyle = g; x.fillRect(0, 0, W, GROUND);
+        // striped retro sun (cut off at the horizon: only the top 160 px of it show)
+        const r = SUN_R, sh = r + 40;
+        sunImg = document.createElement("canvas"); sunImg.width = r * 2; sunImg.height = sh;
+        x = sunImg.getContext("2d"); g = x.createLinearGradient(0, 0, 0, r * 2);
+        g.addColorStop(0, "#ffd23f"); g.addColorStop(0.6, "#ff4fd8"); g.addColorStop(1, "#ff3b3b");
+        x.fillStyle = g; x.beginPath(); x.arc(r, r, r, 0, Math.PI * 2); x.fill();
+        x.fillStyle = "#5a1a6e";
+        for (let i = 0; i < 7; i++) { const y = r + 4 + i * 16, h = 2 + i * 1.6; x.fillRect(0, y, r * 2, h); }
+      }
+      function drawSky() {
+        if (!skyImg) bakeSky();
+        ctx.drawImage(skyImg, 0, 0);
         const tw = performance.now() / 1000;
-        stars.forEach((s) => { ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(tw * 1.3 + s.p)); ctx.fillStyle = "#fff"; ctx.fillRect(Math.floor(((s.x - S.scroll * 0.02) % W + W) % W), s.y, s.s, s.s); });
+        ctx.fillStyle = "#fff";
+        stars.forEach((s) => { ctx.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(tw * 1.3 + s.p)); ctx.fillRect(Math.floor(((s.x - S.scroll * 0.02) % W + W) % W), s.y, s.s, s.s); });
         ctx.globalAlpha = 1;
-        // striped retro sun
-        const sx = W * 0.7, sy = GROUND - 40, r = 120;
-        const sg = ctx.createLinearGradient(0, sy - r, 0, sy + r);
-        sg.addColorStop(0, "#ffd23f"); sg.addColorStop(0.6, "#ff4fd8"); sg.addColorStop(1, "#ff3b3b");
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, GROUND); ctx.clip();
-        ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#5a1a6e";
-        for (let i = 0; i < 7; i++) { const y = sy + 4 + i * 16, h = 2 + i * 1.6; ctx.fillRect(sx - r, y, r * 2, h); }
-        ctx.restore();
+        ctx.drawImage(sunImg, W * 0.7 - SUN_R, GROUND - 40 - SUN_R);
         // mountains
         ctx.fillStyle = "#2a1560";
         const off = (S.scroll * 0.08) % 160;
@@ -178,12 +190,13 @@
         drawCity(cityNear, 0.45, "#0b0a26", "rgba(51,225,255,.7)", 6);
       }
       function drawCity(c, par, col, win, drop) {
-        const off = (S.scroll * par) % c.tile;
+        const off = (S.scroll * par) % c.tile, low = api.low && api.low();   // LOW GFX: no lit windows
         for (let rep = 0; rep < 2; rep++) c.b.forEach((b) => {
           const x = Math.floor(b.x - off + rep * c.tile);
           if (x > W || x + b.w < 0) return;
           const top = GROUND - b.h + drop;
           ctx.fillStyle = col; ctx.fillRect(x, top, b.w, b.h);
+          if (low) return;
           ctx.fillStyle = win;
           let k = 0;
           for (let wy = top + 10; wy < GROUND - 14; wy += 16) for (let wx = x + 8; wx < x + b.w - 8; wx += 14) { if (b.win[k++ % 14]) ctx.fillRect(wx, wy, 5, 6); }
@@ -284,6 +297,7 @@
         ctx.globalAlpha = 1;
         ctx.fillStyle = "#ffd23f"; ctx.fillRect(130, 54, 16, 18); ctx.fillStyle = "#fff6c2"; ctx.fillRect(133, 57, 3, 8);
         ctx.font = font(12); txt("x" + S.coins, 152, 71, "#ffd23f");
+        api.fps && api.fps(ctx, 22, 96);
         ctx.textAlign = "left";
         S.texts.forEach((t) => { ctx.globalAlpha = Math.max(0, t.life); ctx.font = font(14); txt(t.txt, t.x, t.y, t.c); });
         ctx.globalAlpha = 1;

@@ -390,8 +390,9 @@
       const MAX_PARTS = 260;                     // most particles on screen at once (phones choke on more)
       // particles are reused: a dead one goes back in the spare pile instead of being thrown away
       const spareParts = [];
+      let LOW = false;                           // LOW GFX (jukebox → DISPLAY), read once per frame
       function addPart(x, y, vx, vy, life, max, c, s) {
-        if (S.parts.length >= MAX_PARTS) return;
+        if (S.parts.length >= (LOW ? 90 : MAX_PARTS)) return;
         const q = spareParts.pop() || {};
         q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.life = life; q.max = max; q.c = c; q.s = s;
         S.parts.push(q);
@@ -437,6 +438,7 @@
       function reset() {
         S = {
           t: 0, score: 0, wave: 0, state: "break", stateT: 1.6, queue: [], spawnT: 0, lastBoss: null,
+          st: { kills: 0, bosses: 0, powerups: 0, livesLost: 0, hits: 0 },   // this game's stats → titles (checked by the server)
           perm: { gun: 1, dmg: 0, rate: 0, hp: 0, spd: 0, tank: 0, magnet: 0, luck: 0 },
           tmp: { spread: 0, dmg: 0, rapid: 0, shield: 0 },
           p: { x: W / 2, y: LAND ? H - 120 : H - 150, vx: 0, vy: 0, hp: ST.hp, lives: 3, inv: 2, fire: 0, shots: 0, dead: 0, boost: ST.tank, boostWait: 0, boosting: false, flash: 0, bank: 0 },
@@ -463,12 +465,13 @@
       // ---------- Camera + effects ----------
       const shake = (amt, kx = 0, ky = 0) => { S.cam.trauma = Math.min(1, S.cam.trauma + amt); S.cam.kx += kx; S.cam.ky += ky; };
       function boom(x, y, colors, n = 18, sp = 260, size = MID) {
+        if (LOW) n = Math.ceil(n * 0.35);
         for (let i = 0; i < n && S.parts.length < 600; i++) {
           const a = rnd(0, Math.PI * 2), v = rnd(sp * 0.2, sp);
           addPart(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(0.3, 0.9), 0.9, pick(colors), Math.floor(rnd(size[0], size[1])));
         }
       }
-      const ring = (x, y, max, c = "#fff", life = 0.45) => { if (S.rings.length < 24) S.rings.push({ x, y, r: 6, max, c, life, total: life }); };
+      const ring = (x, y, max, c = "#fff", life = 0.45) => { if (S.rings.length < (LOW ? 8 : 24)) S.rings.push({ x, y, r: 6, max, c, life, total: life }); };
       const say = (txt, x, y, c = "#ffd23f", size = 12) => { if (S.texts.length < 14) S.texts.push({ txt, x, y, c, size, life: 1.2 }); };
       const banner = (text, sub, c = "#ffd23f", time = 2.4) => (S.banner = { text, sub, c, t: 0, time });
 
@@ -599,12 +602,12 @@
       function hurt(fromX) {
         const p = S.p;
         if (p.inv > 0 || S.tmp.shield > 0 || p.dead || (RP && S.rp.on && S.rp.t < S.rp.resumeAt + RP.freezeTime) || (CHN && S.ch.on)) return;
-        p.hp--; p.inv = 1.3; p.flash = 0.2; S.flash = 0.22; S.flashC = "#ff3b3b"; SFX.hurt(); haptic("hit");
+        p.hp--; S.st.hits++; p.inv = 1.3; p.flash = 0.2; S.flash = 0.22; S.flashC = "#ff3b3b"; SFX.hurt(); haptic("hit");
         shake(0.45, (p.x - (fromX ?? p.x)) * 0.08, 6);
         boom(p.x, p.y, ["#ff3b3b", "#ffd23f", "#fff"], 14, 220);
         S.combo = 0;
         if (p.hp <= 0) {
-          p.lives--; SFX.big(); shake(0.9); haptic("boss");
+          p.lives--; S.st.livesLost++; SFX.big(); shake(0.9); haptic("boss");
           boom(p.x, p.y, ["#ff3b3b", "#ffd23f", "#fff", friend.color, "#ff8a1f"], 80, 440, [3, 9]); ring(p.x, p.y, 160, "#ffd23f", 0.7);
           if (p.lives <= 0) { p.dead = 0.001; return; }
           // losing a life wipes temporary pickups, but permanent upgrades stay
@@ -615,6 +618,7 @@
       }
       function power(kind, x, y) {
         const p = S.p, P = POWER[kind];
+        S.st.powerups++;
         SFX.power(); haptic("pick"); boom(x, y, [P.color, "#fff"], 16, 200); ring(x, y, 60, P.color, 0.4);
         if (TEMP_TIME[kind]) S.tmp[kind] = Math.max(S.tmp[kind], 0) + TEMP_TIME[kind] * (S.tmp[kind] > 0 ? 0.6 : 1);   // stacking extends the timer
         if (kind === "life") p.lives = Math.min(9, p.lives + 1);
@@ -623,6 +627,7 @@
         say(P.text, clamp(x - 70, 10, W - 200), y - 10, P.color);
       }
       function kill(e, quiet) {      // quiet = destroyed by the gauntlets (they play their own impact sound)
+        S.st.kills++;
         S.combo++; S.comboT = 1.8;
         const mult = Math.min(4, 1 + Math.floor(S.combo / 5) * 0.5);
         const pts = Math.round(e.score * mult);
@@ -750,7 +755,7 @@
           p.x = clamp(p.x + p.vx * dt, BOUND.x0, BOUND.x1); p.y = clamp(p.y + p.vy * dt, BOUND.y0, BOUND.y1);
           p.bank += (clamp(p.vx / topSpeed(), -1, 1) - p.bank) * Math.min(1, dt * 9);
           // boost tank
-          if (p.boosting) { p.boost = Math.max(0, p.boost - dt); p.boostWait = BOOST.delay; if (Math.random() < 0.7) S.lines.push({ x: rnd(0, W), y: rnd(-100, H * 0.6), len: rnd(40, 110), life: 0.35 }); }
+          if (p.boosting) { p.boost = Math.max(0, p.boost - dt); p.boostWait = BOOST.delay; if (!LOW && Math.random() < 0.7) S.lines.push({ x: rnd(0, W), y: rnd(-100, H * 0.6), len: rnd(40, 110), life: 0.35 }); }
           else { p.boostWait -= dt; if (p.boostWait <= 0) p.boost = Math.min(tankSize(), p.boost + BOOST.recharge * dt); }
           // engine trail (hotter and longer while boosting)
           const n = p.boosting ? 3 : 1;
@@ -767,7 +772,7 @@
         for (const k in S.tmp) S.tmp[k] = Math.max(0, S.tmp[k] - dt);
 
         if (!p.dead) { if (!asCrack) { p.fire -= dt; if (p.fire <= 0) { shoot(); p.fire = fireGap(); } } }
-        else { p.dead += dt; if (p.dead > 1.8 && !S.over) { S.over = true; running = false; api.gameOver(S.score, "REACHED WAVE " + S.wave, { wave: S.wave }); } }
+        else { p.dead += dt; if (p.dead > 1.8 && !S.over) { S.over = true; running = false; api.gameOver(S.score, "REACHED WAVE " + S.wave, { wave: S.wave, stats: Object.assign({}, S.st) }); } }
 
         // waves
         if (S.state === "break") { S.stateT -= dt; if (S.stateT <= 0) nextWave(); }
@@ -839,7 +844,7 @@
               const pts = 5000 * B.round * (S.bosses.length > 1 || S.wave % WAVES.allBossesEvery === 0 ? 2 : 1);
               S.score += pts; say(B.name + " DOWN +" + pts, clamp(B.x - 130, 10, W - 280), B.y, "#ffd23f", 12);
               dropItem(B.x - 40, B.y, "spread"); dropItem(B.x + 40, B.y); dropItem(B.x, B.y + 30, "boost");
-              B.gone = true;
+              B.gone = true; S.st.bosses++;
             }
             continue;
           }
@@ -1099,7 +1104,7 @@
       function launchEnemy(e, vx, vy, spin, tgt, label) {
         e.gone = true; e.grabbed = false;
         S.ab.thrown.push({ x: e.x, y: e.y, vx, vy, ang: 0, spin, tgt: tgt || nearestOther(e.x, e.y, e), type: e.type, sprite: e.sprite, color: e.color, r: e.r, life: 2.8 });
-        S.score += e.score; S.combo++; S.comboT = 1.8; S.ab.stats.throws++;
+        S.score += e.score; S.st.kills++; S.combo++; S.comboT = 1.8; S.ab.stats.throws++;
         say(label, clamp(e.x - 50, 10, W - 140), e.y - 24, "#ffffff", 9);
       }
       function fling(a) {                       // let go at full speed: the enemy keeps the fist's momentum
@@ -3004,7 +3009,7 @@
           if (mx * mx + my * my > 4) {
             const want = Math.atan2(my, mx) + Math.PI / 2;
             p.rot = C.phase === "blast" ? p.rot : p.rot + wrapAng(want - p.rot) * Math.min(1, dt * 30);
-            C.ghostT -= dt; if (C.ghostT <= 0) { C.ghostT = 0.025; C.ghosts.push({ x: p.x, y: p.y, rot: p.rot, life: 0.22 }); }
+            C.ghostT -= dt; if (C.ghostT <= 0) { C.ghostT = LOW ? 0.06 : 0.025; C.ghosts.push({ x: p.x, y: p.y, rot: p.rot, life: 0.22 }); }
           }
           p.x = C.head.x; p.y = C.head.y;
         }
@@ -3204,7 +3209,7 @@
         ctx.fillStyle = bgGrad; ctx.fillRect(-80, -80, W + 160, H + 160);
         const par = (S.p.x - W / 2);
         ctx.imageSmoothingEnabled = true;                // soft glows: smooth when stretched
-        nebulas.forEach((n) => {
+        if (!LOW) nebulas.forEach((n) => {
           const img = nebulaImg[n.c] || (nebulaImg[n.c] = makeImage(128, 128, (g) => {
             const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
             r.addColorStop(0, `rgba(${n.c},.16)`); r.addColorStop(1, `rgba(${n.c},0)`);
@@ -3222,7 +3227,8 @@
           ctx.fillStyle = ["#4b5490", "#a9b0e0", "#ffffff"][i];
           const off = par * [0.04, 0.09, 0.16][i], stretch = S.p.boosting ? 4 : 1;
           ctx.beginPath();                               // all stars of one layer in a single fill
-          l.forEach((s) => ctx.rect(Math.floor(s.x - off), Math.floor(s.y), s.s, s.s * (i === 2 ? 3 : 1) * stretch));
+          const n = LOW ? l.length >> 1 : l.length;     // LOW GFX: half the stars
+          for (let k = 0; k < n; k++) { const s = l[k]; ctx.rect(Math.floor(s.x - off), Math.floor(s.y), s.s, s.s * (i === 2 ? 3 : 1) * stretch); }
           ctx.fill();
         });
         // boost speed lines
@@ -3312,6 +3318,7 @@
         txt("HI " + pad(Math.max(api.hi(), S.score)), SW - 62, 34, "#ffd23f", 14, "right");
         if (S.wave) txt("WAVE " + S.wave, SW / 2, 58, "#c9cff5", 9, "center");
         if (S.combo >= 5) txt("x" + Math.min(4, 1 + Math.floor(S.combo / 5) * 0.5).toFixed(1) + " COMBO", 16, 58, "#ffd23f", 10);
+        api.fps && api.fps(ctx, 16, S.combo >= 5 ? 76 : 58);
         // bottom panel
         const by = SH - 64;
         ctx.fillStyle = "#060920"; ctx.fillRect(0, by, SW, 64);
@@ -3436,6 +3443,7 @@
 
       function frame(now) {
         const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // never a negative step
+        LOW = !!(api.low && api.low());
         if (!paused && running) update(dt);
         draw();
         if (running) raf = requestAnimationFrame(frame);
@@ -3470,7 +3478,7 @@
           }
         },
         // testing helper: jump straight to a wave (ARCADE.wave(n) in the browser console)
-        progress: () => ({ score: S.score, wave: S.wave }),   // live score, checked by the server every 10 s (accounts.js)
+        progress: () => ({ score: S.score, wave: S.wave, stats: Object.assign({}, S.st) }),   // live score, checked by the server every 10 s (accounts.js)
         _wave(n) { S.wave = n - 1; S.enemies = []; S.queue = []; S.bosses = []; S.state = "break"; S.stateT = 0.01; S.t = S.t || 0.001; },
         _clear() { S.queue = []; S.enemies = []; S.bosses = []; S.state = "fight"; S.t = S.t || 0.001; },
         _debug() { return { paused, running, state: S.state, wave: S.wave, t: S.t, ab: { on: S.ab.on, cd: S.ab.cd, missiles: S.ab.missiles, stats: S.ab.stats, modes: S.ab.arms.map((a) => a.mode), moves: S.ab.moveLog, stance: S.ab.stance, tearCd: S.ab.tearCd },

@@ -31,7 +31,7 @@
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true,
+  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true, fps: true, lowGfx: false,
     orient: isTouch && innerWidth > innerHeight ? "landscape" : "portrait" }, store.get("friends-arcade", {}));
   const saveSettings = () => store.set("friends-arcade", settings);
   const hiScores = store.get("friends-arcade-hi", {});         // guest high scores (this device only)
@@ -61,6 +61,12 @@
   function drawArt(ctx, map, x, y, size, colors = PAL) {   // used by the games (canvas)
     map.forEach((row, j) => [...row].forEach((ch, i) => { if (colors[ch]) { ctx.fillStyle = colors[ch]; ctx.fillRect(x + i * size, y + j * size, size, size); } }));
   }
+
+  // ---------- Player icons (profiles): 50 pictures in media/arcade/icons/icon-01.webp … icon-50.webp, all free ----------
+  const ICON_COUNT = 50, DEFAULT_ICON = "01";
+  const ICON_IDS = Array.from({ length: ICON_COUNT }, (_, i) => String(i + 1).padStart(2, "0"));
+  const iconId = (id) => (ICON_IDS.includes(String(id)) ? String(id) : DEFAULT_ICON);
+  const iconImg = (id) => `<img src="media/arcade/icons/icon-${iconId(id)}.webp" alt="" loading="lazy" decoding="async" draggable="false">`;
 
   // ---------- 8-bit sound effects (generated, no files) ----------
   let ac;
@@ -382,11 +388,14 @@
     </section>
     <section class="ar-screen ar-board" data-screen="board" hidden>
       <h2 class="ar-h2">HIGH SCORES</h2>
-      <div class="ar-btabs" role="tablist">
-        <button role="tab" data-board="runner">FRIENDSHIP RUNNER</button>
-        <button role="tab" data-board="shooter">FACE INVADERS</button>
+      <div class="ar-bnav">
+        <div class="ar-btabs" data-bset="game"><button data-bv="runner">FRIENDSHIP RUNNER</button><button data-bv="shooter">FACE INVADERS</button></div>
+        <div class="ar-btabs" data-bset="mode"><button data-bv="normal">NORMAL</button><button data-bv="hard">HARD</button></div>
+        <div class="ar-btabs sm" data-bset="pilot"><button data-bv="">OVERALL</button>${FRIENDS.map((f) => `<button data-bv="${f.key}" style="--fc:${f.color}">${f.name.toUpperCase()}</button>`).join("")}</div>
+        <div class="ar-btabs sm" data-bset="period"><button data-bv="all">ALL-TIME</button><button data-bv="week">THIS WEEK</button></div>
       </div>
       <ol class="ar-lb" data-lb></ol>
+      <p class="ar-lbme" data-lbme></p>
       <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn cyan" data-ar="account" data-acct-btn>SIGN IN</button></div>
     </section>
     <section class="ar-screen ar-select" data-screen="select" hidden>
@@ -408,6 +417,10 @@
     </section>
     <div class="ar-modal" data-acct hidden>
       <div class="ar-jbox ar-abox" role="dialog" aria-label="Player account"></div>
+    </div>
+    <div class="ar-modal" data-profm hidden>
+      <div class="ar-jbox ar-pbox" role="dialog" aria-label="Player profile"></div>
+      <span data-pnfx></span>
     </div>
     <div class="ar-juke" hidden>
       <div class="ar-jbox" role="dialog" aria-label="Arcade music">
@@ -431,6 +444,9 @@
         <div class="ar-vol"><span class="lbl">MUSIC</span><div class="seg">${Array.from({ length: 10 }, (_, i) => `<button data-jvol="${i + 1}" aria-label="Volume ${i + 1}"></button>`).join("")}</div></div>
         <div class="ar-vol" style="margin-top:10px"><span class="lbl">SFX</span><button class="ar-toggle" data-j="sfx"></button></div>
         <div class="ar-vol" style="margin-top:10px"><span class="lbl">BUZZ</span><button class="ar-toggle" data-j="haptics"></button><small class="ar-buzznote">phone vibration on hits &amp; kills</small></div>
+        <p class="ar-jlabel">DISPLAY</p>
+        <div class="ar-vol"><span class="lbl">FPS</span><button class="ar-toggle" data-j="fps"></button><small class="ar-buzznote">frame counter under the score</small></div>
+        <div class="ar-vol" style="margin-top:10px"><span class="lbl">LOW GFX</span><button class="ar-toggle" data-j="lowGfx"></button><small class="ar-buzznote">fewer particles &amp; effects, for slow phones</small></div>
       </div>
     </div>`;
   document.body.appendChild(root);
@@ -489,7 +505,7 @@
 
   // ---------- Accounts + leaderboard (accounts.js) ----------
   const acctEl = $("[data-acct]", root);
-  let acctTab = "in", acctBusy = false, boardGame = "shooter", boardReq = 0;
+  let acctTab = "in", acctBusy = false, boardReq = 0;
   // the current ranked run (signed-in players): the server times it and checks the score every 10 s
   let run = null;
   setInterval(() => {
@@ -504,6 +520,35 @@
     const who = $("[data-who]", root);
     if (who) who.innerHTML = !ACC ? "" : u ? `PLAYER <b>${esc(u.username.toUpperCase())}</b>` : "PLAYING AS <b>GUEST</b>";
   }
+  // ---------- Titles: animated name (.tt-<id>) + an aura around the profile icon (.au-<id>), all in arcade.css ----------
+  const TITLES = ACC ? ACC.TITLES : [];
+  const titleOf = (id) => TITLES.find((t) => t.id === id);
+  // how many little moving parts (<i>) each aura needs (sparks, particles, blades, portals …)
+  const AURA_BITS = { sparkborn: 4, neon_revenant: 8, crimson_outlaw: 3, voidstrider: 8, solar_wraith: 0, starforged: 6, hollow_crown: 5,
+    eclipsed_sovereign: 0, astral_executioner: 5, freedom_unbound: 10, omniversal_rupture: 4, godfall: 5, point_null: 3 };
+  function titleHtml(id) {
+    const t = titleOf(id); if (!t) return "";
+    const n = esc(t.name);
+    if (id === "point_null")                    // the supreme one: glitch layers + the name cracks in two
+      return `<span class="tt tt-point_null" data-t="${n}"><span class="a">${n}</span><span class="b" aria-hidden="true">${n}</span>
+        <svg class="crk" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,11 9,8 17,13 26,6 33,12 41,9 47,15 55,7 62,12 70,5 78,13 86,8 93,12 100,9"/></svg></span>`;
+    return `<span class="tt tt-${t.id}" data-t="${n}"><span>${n}</span></span>`;
+  }
+  // wraps an icon box in its title's aura
+  function auraHtml(id, inner) {
+    const t = titleOf(id);
+    return t ? `<span class="aura au-${t.id}">${"<i></i>".repeat(AURA_BITS[t.id] || 0)}<b class="core">${inner}</b></span>` : inner;
+  }
+  // Point Null: the whole profile window loses its colour, bits of it vanish and a fracture flashes across
+  const NULL_FX = `<div class="pn-fx" aria-hidden="true">${"<i></i>".repeat(9)}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="8,0 22,18 17,31 35,47 31,58 52,71 49,83 66,100"/><polyline points="35,47 48,44 60,51"/></svg></div>`;
+  const pilotName = (k) => (FRIENDS.find((f) => f.key === k) || { name: k || "?" }).name.toUpperCase();
+  const pilotColor = (k) => (FRIENDS.find((f) => f.key === k) || { color: "#c9cff5" }).color;
+  const gameName = (g) => (g === "runner" ? "RUNNER" : "INVADERS");
+  const clock = (secs) => { secs = Math.max(0, Math.round(secs || 0)); const h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, x = String(secs % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  const longTime = (secs) => { const m = Math.round((secs || 0) / 60); return m < 60 ? `${m} MIN` : `${Math.floor(m / 60)} H ${m % 60} MIN`; };
+  const day = (iso) => { try { return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }).toUpperCase(); } catch (e) { return ""; } };
+  const stars = (v) => `<span class="ar-stars" aria-label="${v ? v.toFixed(1) : 0} out of 5 stars"><i style="width:${Math.max(0, Math.min(5, v || 0)) * 20}%"></i></span>`;
+
   function openAcct(tab) {
     if (!ACC) return;
     if (tab) acctTab = tab;
@@ -511,17 +556,22 @@
     $("input, button.ar-pbtn", acctEl)?.focus();
   }
   function closeAcct() { acctEl.hidden = true; }
-  let acctMsg = ["", false];
+  let acctMsg = ["", false], myProf = null;
   function drawAcct(msg, good = false) {
     if (msg === undefined) [msg, good] = acctMsg; else acctMsg = [msg, good];
     const box = $(".ar-abox", acctEl), u = me();
     const head = `<div class="ar-jhead"><h2>${u ? "★ PLAYER" : "★ PLAYERS"}</h2><button data-ar="aclose" aria-label="Close">✕</button></div>`;
     const note = `<p class="ar-amsg${good ? " good" : ""}" role="status">${esc(msg)}</p>`;
     if (u) {
-      box.innerHTML = head + `<p class="ar-aname">${esc(u.username.toUpperCase())}</p>
+      if (!myProf || myProf.username !== u.username) {
+        myProf = { username: u.username, icon: DEFAULT_ICON };
+        ACC.profile(u.username).then((p) => { if (p && me() && me().username === p.username) { myProf = p; if (!acctEl.hidden && !acctBusy) drawAcct(); } }).catch(() => {});
+      }
+      box.innerHTML = head + `<div class="ar-ahead">${auraHtml(myProf.title, `<span class="ar-pico">${iconImg(myProf.icon)}</span>`)}<div><p class="ar-aname">${esc(u.username.toUpperCase())}</p>
+        ${myProf.title ? `<small class="ar-ptitle">${titleHtml(myProf.title)}</small>` : ""}</div></div>
         <div class="ar-abests"><span>RUNNER<b>${pad(ACC.best("runner"))}</b></span><span>INVADERS<b>${pad(ACC.best("shooter"))}</b></span></div>
         ${note}<p class="ar-asmall">Your best scores are saved online and follow you to any phone or computer.</p>
-        <div class="ar-row"><button class="ar-pbtn" data-ar="board">🏆 LEADERBOARD</button><button class="ar-pbtn red" data-ar="signout">SIGN OUT</button></div>`;
+        <div class="ar-row"><button class="ar-pbtn green" data-prof="${esc(u.username)}">MY PROFILE</button><button class="ar-pbtn" data-ar="board">🏆 LEADERBOARD</button><button class="ar-pbtn red" data-ar="signout">SIGN OUT</button></div>`;
       return;
     }
     const up = acctTab === "up";
@@ -554,31 +604,138 @@
     if (pw != null) form.elements.pw.value = pw;
     (name ? form.elements.pw : form.elements.name).focus();
   }
+
+  // ---------- Leaderboards: game → NORMAL / HARD → OVERALL / one pilot → ALL-TIME / THIS WEEK ----------
+  const board = { game: "shooter", mode: "normal", pilot: "", period: "all" };
   function openBoard(game) {
     if (!ACC) return;
-    closeAcct();
-    if (game) boardGame = game;
+    closeAcct(); closeProfile();
+    if (game) board.game = game;
     show("board"); drawBoard();
   }
-  async function drawBoard() {
-    const list = $("[data-lb]", root), req = ++boardReq;
-    $$("[data-board]", root).forEach((b) => b.setAttribute("aria-selected", b.dataset.board === boardGame));
+  async function drawBoard(fresh) {
+    const list = $("[data-lb]", root), meEl = $("[data-lbme]", root), req = ++boardReq;
+    $$("[data-bset]", root).forEach((set) => $$("[data-bv]", set).forEach((b) => b.setAttribute("aria-selected", b.dataset.bv === board[set.dataset.bset])));
+    meEl.textContent = "";
+    if (board.mode === "hard") { list.innerHTML = `<li class="msg">HARD MODE IS COMING SOON</li>`; return; }
     list.innerHTML = `<li class="msg">LOADING…</li>`;
     try {
-      const rows = await ACC.leaderboard(boardGame);
+      const res = await ACC.leaderboard({ game: board.game, mode: board.mode, pilot: board.pilot || null, period: board.period }, fresh);
       if (req !== boardReq) return;
-      if (!rows.length) { list.innerHTML = `<li class="msg">NO SCORES YET — BE THE FIRST!</li>`; return; }
-      list.innerHTML = rows.map((r, i) => {
-        const f = FRIENDS.find((x) => x.key === r.pilot);
-        return `<li class="${r.me ? "me" : ""}"><span class="rk">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
-          <span class="nm">${esc(r.username.toUpperCase())}${f ? `<small style="--fc:${f.color}">AS ${esc(f.name.toUpperCase())}</small>` : ""}</span>
-          ${r.wave ? `<span class="wv">W${r.wave}</span>` : ""}<span class="sc">${pad(r.best)}</span></li>`;
-      }).join("");
+      const overall = !board.pilot, shooter = board.game === "shooter";
+      list.classList.toggle("nowave", !shooter);
+      list.innerHTML = !res.rows.length ? `<li class="msg">${board.period === "week" ? "NO SCORES THIS WEEK YET — BE THE FIRST!" : "NO SCORES YET — BE THE FIRST!"}</li>`
+        : res.rows.map((r) => `<li class="${r.me ? "me" : ""}" data-prof="${esc(r.username)}" tabindex="0" role="button">
+          <span class="rk">${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : r.rank}</span><span class="ic${r.title ? " tg-" + esc(r.title) : ""}">${iconImg(r.icon)}</span>
+          <span class="nm">${esc(r.username.toUpperCase())}<small>${r.title ? `<em>${titleHtml(r.title)}</em>` : ""}${overall ? `<i style="--fc:${pilotColor(r.pilot)}">AS ${esc(pilotName(r.pilot))}</i>` : ""}</small></span>
+          ${shooter ? `<span class="wv">W${r.wave || 0}</span>` : ""}<span class="tm">${clock(r.secs)}</span><span class="sc">${pad(r.score)}</span></li>`).join("");
+      const mine = res.me;
+      meEl.textContent = !me() ? "SIGN IN TO GET ON THE BOARD"
+        : !mine ? (board.period === "week" ? "YOU HAVEN'T SCORED HERE THIS WEEK" : "YOU'RE NOT ON THIS BOARD YET")
+        : mine.rank > res.rows.length ? `YOUR RANK: #${mine.rank} OF ${res.total} · ${pad(mine.score)}${overall ? " AS " + pilotName(mine.pilot) : ""}`
+        : `YOU'RE #${mine.rank} OF ${res.total}`;
+      if (board.period === "week") meEl.textContent += " · RESETS MONDAY 00:00 IST";
     } catch (e) {
       if (req === boardReq) list.innerHTML = `<li class="msg">${esc(e.message)}</li>`;
     }
   }
+
+  // ---------- Player profiles (tap a name on the board, or MY PROFILE) ----------
+  const profEl = $("[data-profm]", root);
+  let prof = null, profReq = 0;                       // prof = { data, edit, pick: { icon, title, bio }, msg, good }
+  async function openProfile(name) {
+    if (!ACC || !name) return;
+    closeAcct();
+    const req = ++profReq;
+    prof = { data: null, edit: false, msg: "", good: false };
+    profEl.classList.remove("pn"); $("[data-pnfx]", profEl).innerHTML = "";
+    profEl.hidden = false; drawProfile();
+    try {
+      const d = await ACC.profile(name);
+      if (req !== profReq) return;
+      if (!d) { prof.msg = "THIS PLAYER ISN'T AVAILABLE"; return drawProfile(); }
+      prof.data = d; drawProfile();
+      if (d.me) { myProf = d; }
+    } catch (e) { if (req === profReq) { prof.msg = e.message; drawProfile(); } }
+  }
+  function closeProfile() { profEl.hidden = true; profEl.classList.remove("pn"); $("[data-pnfx]", profEl).innerHTML = ""; prof = null; profReq++; }
+  function drawProfile() {
+    const box = $(".ar-pbox", profEl), d = prof && prof.data;
+    const head = `<div class="ar-jhead"><h2>★ PROFILE</h2><button data-ar="pclose" aria-label="Close">✕</button></div>`;
+    const note = prof.msg ? `<p class="ar-amsg${prof.good ? " good" : ""}" role="status">${esc(prof.msg)}</p>` : "";
+    if (!d) { box.innerHTML = head + (note || `<p class="ar-asmall">LOADING…</p>`); return; }
+    const earned = new Set(d.titles || []);
+    const pn = d.title === "point_null" && !prof.edit, fx = $("[data-pnfx]", profEl);
+    profEl.classList.toggle("pn", pn);
+    if (pn !== !!fx.firstChild) fx.innerHTML = pn ? NULL_FX : "";
+    if (prof.edit) {
+      const pk = prof.pick;
+      const icons = ICON_IDS.map((id) => `<button class="${pk.icon === id ? "on" : ""}" data-pick-icon="${id}" aria-label="Icon ${+id}" aria-pressed="${pk.icon === id}">${iconImg(id)}</button>`).join("");
+      const titles = [`<button data-pick-title="" aria-pressed="${!pk.title}">NO TITLE</button>`]
+        .concat(TITLES.filter((t) => earned.has(t.id)).map((t) => `<button data-pick-title="${t.id}" aria-pressed="${pk.title === t.id}">${titleHtml(t.id)}</button>`)).join("");
+      box.innerHTML = head + `<p class="ar-jlabel">ICON</p><div class="ar-icons">${icons}</div>
+        <p class="ar-jlabel">TITLE</p><div class="ar-titles">${titles}${earned.size ? "" : `<small>Earn titles in Face Invaders — see TITLES on your profile.</small>`}</div>
+        <p class="ar-jlabel">BIO</p><textarea class="ar-bioin" data-bio maxlength="${ACC.BIO_MAX}" rows="3" placeholder="Say something about yourself">${esc(pk.bio)}</textarea>
+        <small class="ar-count" data-biocount>${pk.bio.length}/${ACC.BIO_MAX}</small>
+        ${note}<div class="ar-row"><button class="ar-pbtn" data-ar="pcancel">CANCEL</button><button class="ar-pbtn green" data-ar="psave">SAVE</button></div>`;
+      return;
+    }
+    const r = d.rating || {}, st = d.stats || {};
+    const bests = (d.bests || []).map((b) => `<li><span class="g">${gameName(b.game)}${b.mode === "hard" ? " · HARD" : ""}</span>
+      <span class="p" style="--fc:${pilotColor(b.pilot)}">AS ${esc(pilotName(b.pilot))}</span>
+      <span class="s">${pad(b.best)}</span><small>${b.game === "shooter" ? `WAVE ${b.wave || 0} · ` : ""}${clock(b.secs)} · ${day(b.at)}</small></li>`).join("");
+    // titles: earned ones animate; locked ones show how close this player is (best single game)
+    const P = d.progress || {};
+    const tlist = TITLES.map((t) => {
+      const got = earned.has(t.id), hide = t.secret && !got;
+      const [m, k, goal] = t.need, cur = Math.min(goal, Number((P[m] || {})[k]) || 0);
+      const bar = got || hide ? "" : `<span class="pg"><u style="width:${(cur / goal) * 100}%"></u></span><small class="pn">${cur.toLocaleString()} / ${goal.toLocaleString()}</small>`;
+      const label = t.tier.includes(t.rarity) ? t.tier : `${t.rarity} · ${t.tier}`;
+      const soon = !got && !hide && m === "hard" ? " · HARD MODE COMING SOON" : "";
+      return `<li class="${got ? "got" : ""}${hide ? " secret" : ""}"><span class="tr">${esc(label)}${soon}</span>
+        <b>${got ? titleHtml(t.id) : hide ? "? ? ? ? ?" : esc(t.name)}</b><small>${hide ? "A secret title. Nobody knows how to earn it." : esc(t.desc)}${got ? " ✓" : ""}</small>${bar}</li>`;
+    }).join("");
+    const u = me();
+    const rateBox = u && !d.me ? `<div class="ar-rate"><p class="ar-jlabel">YOUR RATING</p>
+        <div class="ar-rrow"><input type="range" min="0.1" max="5" step="0.1" value="${d.mine ?? 3}" data-rate aria-label="Your rating, 0.1 to 5 stars">
+        <span class="v" data-ratev>${Number(d.mine ?? 3).toFixed(1)} ★</span></div>
+        <div class="ar-row"><button class="ar-pbtn green" data-ar="prate">${d.mine != null ? "UPDATE" : "RATE"}</button>${d.mine != null ? `<button class="ar-pbtn red" data-ar="punrate">REMOVE</button>` : ""}</div></div>`
+      : !u ? `<p class="ar-asmall">Sign in to rate players.</p>` : "";
+    box.innerHTML = head + `<div class="ar-phead">${auraHtml(d.title, `<span class="ar-pico big">${iconImg(d.icon)}</span>`)}<div>
+        <p class="ar-aname">${esc(d.username.toUpperCase())}</p>${d.title ? `<small class="ar-ptitle big">${titleHtml(d.title)}</small>` : ""}
+        <div class="ar-prate">${stars(r.avg)}<span>${r.count ? `${Number(r.avg).toFixed(1)} · ${r.count} RATING${r.count === 1 ? "" : "S"}` : "NO RATINGS YET"}</span></div></div></div>
+      <p class="ar-bio">${d.bio ? esc(d.bio) : `<i>${d.me ? "No bio yet — tap EDIT PROFILE." : "No bio yet."}</i>`}</p>
+      ${d.me ? `<div class="ar-row"><button class="ar-pbtn cyan" data-ar="pedit">EDIT PROFILE</button></div>` : ""}
+      ${note}${rateBox}
+      <p class="ar-jlabel">BEST SCORES</p>${bests ? `<ul class="ar-pbests">${bests}</ul>` : `<p class="ar-asmall">No ranked games yet.</p>`}
+      <p class="ar-jlabel">STATS</p><div class="ar-pstats"><span>GAMES<b>${st.games || 0}</b></span><span>PLAYED<b>${longTime(st.secs)}</b></span>
+        <span>FAVOURITE<b style="color:${pilotColor(st.fav)}">${st.fav ? esc(pilotName(st.fav)) : "—"}</b></span><span>JOINED<b>${day(d.joined)}</b></span></div>
+      <p class="ar-jlabel">TITLES · ${earned.size}/${TITLES.length}</p><ul class="ar-tlist">${tlist}</ul>`;
+  }
+  async function saveProfile() {
+    const pk = prof.pick;
+    prof.msg = "SAVING…"; prof.good = true; drawProfile();
+    try {
+      await ACC.setProfile(pk);
+      Object.assign(prof.data, { icon: pk.icon, title: pk.title || null, bio: pk.bio.trim() });
+      myProf = prof.data; prof.edit = false; prof.msg = "SAVED!"; SFX.power();
+    } catch (e) { prof.msg = e.message; prof.good = false; SFX.hurt(); }
+    drawProfile();
+    if (screen === "board") drawBoard(true);
+  }
+  async function rateProfile(starsVal) {
+    const d = prof.data;
+    try {
+      const r = await ACC.rate(d.username, starsVal);
+      d.rating = { avg: r.avg, count: r.count }; d.mine = r.mine; prof.msg = starsVal == null ? "RATING REMOVED" : "THANKS FOR RATING!"; prof.good = true; SFX.coin();
+    } catch (e) { prof.msg = e.message; prof.good = false; SFX.hurt(); }
+    drawProfile();
+  }
   ACC?.onChange(() => { if (open) { renderHi(); if (!acctEl.hidden && !acctBusy) drawAcct(); } });
+  profEl.addEventListener("input", (e) => {
+    if (e.target.matches("[data-bio]") && prof && prof.pick) { prof.pick.bio = e.target.value; $("[data-biocount]", profEl).textContent = `${e.target.value.length}/${ACC.BIO_MAX}`; }
+    if (e.target.matches("[data-rate]")) $("[data-ratev]", profEl).textContent = Number(e.target.value).toFixed(1) + " ★";
+  });
   function renderChars() {
     $$(".ar-char", root).forEach((b, i) => {
       b.classList.toggle("on", i === charIdx);
@@ -647,6 +804,18 @@
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
     hi: () => hiFor(gameId),
+    low: () => !!settings.lowGfx,                     // LOW GFX (jukebox → DISPLAY): fewer particles and effects
+    // FPS counter: games call this once per frame from their HUD (it counts frames and draws "60 FPS" if it's on)
+    fps(ctx, x, y, size = 9) {
+      const now = performance.now(), m = fpsMeter;
+      if (now - m.last > 250) { m.t0 = now; m.n = 0; }          // after a pause: start counting again
+      m.last = now; m.n++;
+      if (now - m.t0 >= 500) { m.v = Math.round((m.n - 1) * 1000 / (now - m.t0)); m.n = 1; m.t0 = now; m.txt = m.v + " FPS"; }
+      if (!settings.fps || !m.txt) return;
+      ctx.font = `${size}px "Press Start 2P", "Courier New", monospace`; ctx.textAlign = "left";
+      ctx.fillStyle = "#000"; ctx.fillText(m.txt, x + 2, y + 2);
+      ctx.fillStyle = m.v >= 50 ? "#2bd96b" : m.v >= 30 ? "#ffd23f" : "#ff3b3b"; ctx.fillText(m.txt, x, y);
+    },
     haptic, sound, stopSound, loadSounds,
     // dips the arcade music (on = true) for a big moment, and brings it back (on = false)
     duck(on) { try { if (!music.audio.paused) mFade(on ? volume() * 0.12 : volume(), on ? 250 : 900); } catch (e) {} },
@@ -686,14 +855,16 @@
       const r = run; run = null;
       if (user && r) {
         const line = (t) => { const el = $("[data-cloud]", overEl); if (el) el.textContent = t; };
-        r.finish(score, info.wave ?? null).then((res) => {
+        r.finish(score, info.wave ?? null, info.stats || null).then((res) => {
           if (res.offline) return line("☁ OFFLINE — IT WILL SAVE NEXT TIME YOU'RE ONLINE");
           if (!res.ranked) return line(NOT_RANKED(res.reason));
-          if (isNew) line(`☁ SAVED TO ${user.username.toUpperCase()}`);
+          const rank = res.rank ? ` · YOU'RE #${res.rank} OVERALL` : "";
+          line(isNew ? `☁ NEW BEST SAVED${rank}` : `☁ COUNTED${rank}`);
         });
       } else if (user && isNew) $("[data-cloud]", overEl).textContent = NOT_RANKED("not a ranked game");
     }
   };
+  const fpsMeter = { n: 0, t0: 0, last: 0, v: 0, txt: "" };
   function showOver(html) { overEl.innerHTML = html; overEl.hidden = false; $("button", overEl)?.focus(); }
   function hideOver() { overEl.hidden = true; overEl.innerHTML = ""; overState = null; }
   let chooseDone = null;
@@ -754,7 +925,7 @@
     if (!game || overState !== "pause" || !game.progress) return;
     const p = game.progress();
     SFX.select();
-    api.gameOver(p.score, p.wave != null ? "ENDED ON WAVE " + p.wave : "RUN ENDED", { wave: p.wave });
+    api.gameOver(p.score, p.wave != null ? "ENDED ON WAVE " + p.wave : "RUN ENDED", { wave: p.wave, stats: p.stats || null });
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "game") setPaused(true); });
 
@@ -770,7 +941,7 @@
     open = true; audioCtx(); loadAssets(); preloadSounds();
     window.BGM?.duck(true, "arcade");                      // the site's music steps aside
     document.documentElement.classList.add("arcade-open");
-    root.hidden = false; renderHi(); renderJuke();
+    root.hidden = false; renderHi(); renderJuke(); renderLowFx();
     show("menu");
     await circle(true);
     root.getAnimations().forEach((a) => a.cancel());
@@ -779,7 +950,7 @@
   }
   async function closeArcade() {
     if (!open) return;
-    stopGame(); closeJuke(true); closeAcct();
+    stopGame(); closeJuke(true); closeAcct(); closeProfile();
     mFade(0, 450, () => music.audio.pause());
     open = false;
     document.documentElement.classList.remove("arcade-cover");
@@ -798,6 +969,7 @@
     if (now || reduce) { juke.hidden = true; return; }
     juke.classList.add("closing"); setTimeout(() => { juke.hidden = true; juke.classList.remove("closing"); }, 300);
   }
+  function renderLowFx() { root.classList.toggle("ar-lowfx", !!settings.lowGfx); }
   function renderJuke() {
     const a = music.audio, playing = !a.paused && settings.mode !== "off";
     juke.classList.toggle("playing", playing);
@@ -810,6 +982,7 @@
     $$("[data-jvol]", juke).forEach((b) => b.classList.toggle("on", +b.dataset.jvol <= settings.vol));
     const sfx = $('[data-j="sfx"]', juke); sfx.textContent = settings.sfx ? "ON" : "OFF"; sfx.setAttribute("aria-pressed", settings.sfx);
     const hp = $('[data-j="haptics"]', juke); hp.textContent = settings.haptics ? "ON" : "OFF"; hp.setAttribute("aria-pressed", settings.haptics);
+    ["fps", "lowGfx"].forEach((k) => { const b = $(`[data-j="${k}"]`, juke); b.textContent = settings[k] ? "ON" : "OFF"; b.setAttribute("aria-pressed", !!settings[k]); });
   }
 
   // ---------- Clicks inside the arcade ----------
@@ -825,10 +998,26 @@
     if (a === "board") { SFX.select(); return openBoard(); }
     if (a === "signout") { ACC.signOut(); SFX.select(); acctTab = "in"; return drawAcct("SIGNED OUT", true); }
     if (t === acctEl) return closeAcct();
+    if (t === profEl || a === "pclose") return closeProfile();
+    const pf = t.closest("[data-prof]")?.dataset.prof;
+    if (pf) { SFX.select(); return openProfile(pf); }
+    if (a === "pedit") { prof.edit = true; prof.msg = ""; prof.pick = { icon: iconId(prof.data.icon), title: prof.data.title || "", bio: prof.data.bio || "" }; SFX.select(); return drawProfile(); }
+    if (a === "pcancel") { prof.edit = false; prof.msg = ""; return drawProfile(); }
+    if (a === "psave") return saveProfile();
+    if (a === "prate") return rateProfile(+$("[data-rate]", profEl).value);
+    if (a === "punrate") return rateProfile(null);
+    const pi = t.closest("[data-pick-icon]");
+    if (pi) {
+      prof.pick.icon = pi.dataset.pickIcon; prof.msg = ""; SFX.select();
+      $$("[data-pick-icon]", profEl).forEach((b) => { b.classList.toggle("on", b === pi); b.setAttribute("aria-pressed", b === pi); });
+      return;
+    }
+    const pt = t.closest("[data-pick-title]");
+    if (pt) { prof.pick.title = pt.dataset.pickTitle; SFX.select(); return drawProfile(); }
     const at = t.closest("[data-atab]")?.dataset.atab;
     if (at) { acctTab = at; SFX.select(); const n = $("[data-aform]", acctEl)?.elements.name.value; drawAcct(""); return refill($("[data-aform]", acctEl), n); }
-    const bg = t.closest("[data-board]")?.dataset.board;
-    if (bg) { boardGame = bg; SFX.select(); return drawBoard(); }
+    const bv = t.closest("[data-bv]");
+    if (bv) { board[bv.parentElement.dataset.bset] = bv.dataset.bv; SFX.select(); return drawBoard(); }
     if (a === "juke") return openJuke();
     if (a === "jclose") return closeJuke();
     if (a === "menu" || a === "tomenu") { stopGame(); SFX.select(); return show("menu"), renderHi(); }
@@ -847,6 +1036,7 @@
     }
     if (j === "sfx") { settings.sfx = !settings.sfx; saveSettings(); renderJuke(); return SFX.select(); }
     if (j === "haptics") { settings.haptics = !settings.haptics; saveSettings(); renderJuke(); haptic("pick"); return SFX.select(); }
+    if (j === "fps" || j === "lowGfx") { settings[j] = !settings[j]; saveSettings(); renderJuke(); renderLowFx(); return SFX.select(); }
     const o = t.closest("[data-orient]")?.dataset.orient;
     if (o) { settings.orient = o; saveSettings(); SFX.select(); return renderOrient(); }
     const up = t.closest("[data-upg]");
@@ -880,6 +1070,7 @@
     if (k === "Escape") {
       e.stopImmediatePropagation(); e.preventDefault();
       if (!juke.hidden) return closeJuke();
+      if (!profEl.hidden) return closeProfile();
       if (!acctEl.hidden) return closeAcct();
       if (screen === "board") return show("menu"), renderHi();
       if (screen === "game") return overState === "over" ? (stopGame(), show("menu"), renderHi()) : setPaused(!paused);
@@ -887,6 +1078,7 @@
       return closeArcade();
     }
     if ((k === "p" || k === "P") && screen === "game") return setPaused(!paused);
+    if (k === "Enter" && e.target.matches?.("li[data-prof]")) { e.preventDefault(); return e.target.click(); }
     if (screen === "select") {
       if (k === "ArrowLeft" || k === "ArrowRight") { charIdx = (charIdx + (k === "ArrowRight" ? 1 : -1) + FRIENDS.length) % FRIENDS.length; SFX.select(); renderChars(); $$(".ar-char", root)[charIdx].focus(); }
       if (k === "Enter" && !e.target.closest?.("button")) startGame();
