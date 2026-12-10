@@ -136,7 +136,7 @@
       barrage: {             // the secondary ability (only while the gauntlets are out)
         name: "MISSILE BARRAGE",
         missiles: 70,        // missiles in one barrage
-        perSecond: 10,       // how fast they launch
+        perSecond: 20,       // how fast they launch (each explosion shakes the screen)
         damage: 4,           // damage per missile
         blast: 46,           // missile explosion size
         launchDelay: 2.4     // seconds of launch sequence (the sound) before the first missile fires
@@ -150,6 +150,17 @@
         pieceBlast: 60       // explosion size of each piece
       },
       // The gauntlets always guard (defence). Z (phone: ATTACK) sends ONE gauntlet to make one attack, alternating left / right.
+      // ATTACK is a 4-hit combo: presses 1-3 send one fist each (left / right), press 4 = BOTH fists slam the last target
+      // together and a shockwave goes off. Then the combo rests for a moment.
+      // Presses come in order: SWEEP (left backhand arc) → BAT (right) → SLAM (left, rise and hammer) → CLAP (both fists smash
+      // it from both sides + a big shockwave). On a boss: GRAB-POUND, GRAB-POUND, SLAM, CLAP. A press while that fist is busy
+      // waits and fires the moment it's free.
+      combo: {
+        window: 2.4,         // seconds after a hit to press again before the combo starts over
+        rest: 1.5,           // seconds ATTACK is unavailable after the finisher
+        blast: 1.9,          // the finisher clap's shockwave size, times a normal clap
+        damage: 2.5          // the finisher's damage, times a normal clap
+      },
       defence: {
         shieldRadius: 215,   // bullets this close to your ship are blocked in defence
         blockRadius: 95,     // bullets this close to a gauntlet are blocked
@@ -298,8 +309,83 @@
     chainHitKick: 22,        // ...how far that kick throws the camera (pixels)
     chainBlastIntensity: 3,  // CHAIN RAPTURE explosion: how violent (FREEDOM is 2.2, the SPACE RAPTURE ending is 4)
     chainBlastTime: 1.1,     // ...and how many seconds it lasts
+    gauntletHit: 0.16,       // EX MACHINA: shake every time a gauntlet hits something (× how hard it hit)
+    shatterIntensity: 2.6, shatterTime: 1.5,   // the gauntlets SHATTERING: how violent, and for how long
     abilityShake: { summon: 0.75, grab: 0.45, throw: 0.7, impact: 0.85, ram: 0.3, punch: 0.4, barrage: 0.95, missile: 0.07 }
   };
+
+  // ╔══════════════════════════════════════════════════════════════════╗
+  // ║  7) HARD MODE — its own enemies, packs and rules.                 ║
+  // ║  hits = how many plain shots of an average pilot (attack 5) kill it║
+  // ║  IF YOU CHANGE POINTS / COUNTS HERE, UPDATE the hard limits in    ║
+  // ║  tools/supabase-setup.sql (_shooter_cap / _shooter_enemies).      ║
+  // ╚══════════════════════════════════════════════════════════════════╝
+  const HARD_MODE = {
+    speed: 1.5,             // enemies move (and shoot) 1.5x faster
+    damage: 2,              // every enemy hit takes 2 health (cannon balls 4)
+    points: 1.5,            // each enemy is worth 1.5x
+    firstEnemies: 8,        // enemies in wave 1 ...
+    perWave: 2,             // ... and 2 more every wave
+    maxLives: 3,            // most lives you can HOLD at once: a 1UP restores one (2 → 3) but never goes above (at 3 it's +500 points)
+    maxArmour: 3,           // ARMOUR (+max health) upgrade can be picked at most 3 times
+    testBossWave1: false,   // TESTING: true = a random boss in wave 1 (for trying the boss powers)
+    // abilities on HARD: everything is a copy of box 5 with these changes (hardAbilities below)
+    abilities: {
+      cooldown: 1.5,        // every ability cooldown is 50% longer
+      damage: 0.5,          // abilities deal half damage (moves that would wipe an enemy out take half its health instead)
+      shiftWaves: 1,        // SPATIAL SHIFT skips 1 wave (not 3) ...
+      shiftOnce: true,      // ... and only once per game
+      rodChain: 1,          // RODS FROM GOD lightning jumps to only 1 nearby enemy
+      // EQUIPMENT HEALTH: Vinendder's gauntlets and Ganesh's FREEDOM fleet
+      gauntletHp: 300,      // hits the gauntlets can take (blocked bullets: ½ each, cannon balls 2; enemies swatted: 2; boss fists: 8)
+      planeLost: 0.5,       // each FREEDOM plane shot down adds this many seconds to Heaven's Charm cooldown
+      destroyed: 10,        // destroyed equipment ends the ability and adds this many seconds to its cooldown
+      comeBack: 0.75,       // used but not destroyed: it comes back with at most 75% health ...
+      regen: 0.025,         // ... and repairs 2.5% a second while the ability is off (once its cooldown is over)
+      minToUse: 0.1         // can't be used below 10% health
+    },
+    // BOSSES on HARD use their own powers. special = their one-time move at 10% health or lower
+    bosses: {
+      special: 0.10,
+      vinendder: { every: 4.2, warn: 1.0, fistSpeed: 1500, fistDamage: 3,          // gauntlet charges: red path shown for 1 s, then the fist flies
+                   barrageWarn: 1.5, barrageTime: 10, barrageWidth: 210, follow: 85, crushTime: 1.4,   // FINAL BARRAGE: caught once = ship destroyed
+                   blockShake: 2.8 },   // camera violence while your gauntlets hold the barrage off (FREEDOM is 2.2)
+      ganesh:    { every: 3.6, bombs: 9, warn: 1.2, radius: 62, damage: 2, shake: 0.45,              // 9 bomb zones shown in red first
+                   oppEvery: 1.1, oppBombs: 18 },                                                   // OPPRESSION: twice that, and they never stop                                                    // OPPRESSION: your powers are sealed, bombs never stop
+      varun:     { back: 5 }                                                                        // at 10%: sends you back 5 waves (and the score you had then)
+    },
+    hpStep: 0.10,           // +10% enemy health ...
+    hpEvery: 5,             // ... every 5 waves (no message: players are never told)
+    aim: { from: 0.10, to: 0.75, atWave: 100 },   // how well enemies predict where you're going (10% at wave 1 → 75% at wave 100)
+    types: {
+      rusher:     { hits: 6, score: 150, color: "#2bd96b", lock: [1.5, 2], charge: 2 },        // locks on, then charges in a straight line (~2 s to reach you)
+      gunner:     { hits: 8, score: 250, color: "#ff3b3b", lock: 1, burst: 3, rate: 7 },        // locks on 1 s, then fires a 3 s burst (7 shots a second)
+      cannoneer:  { hits: 7, score: 300, color: "#9b0f24", lock: 4, travel: 3, dmgMul: 2 },     // 4 s lock, then a huge slow cannon ball (3 s to reach you, 2x damage)
+      shield:     { hits: 8, score: 200, color: "#2f7bff" },                                    // MEATSHIELD: stands in front of a gunner / cannoneer / shotgunner, never shoots
+      death:      { hits: 7, score: 180, color: "#14141c", blast: 90 },                         // dives at you and explodes when it dies (blast radius)
+      flyby:      { hits: 7, score: 160, color: "#f5f7ff", volley: 4, volleys: 3 },             // crosses the screen firing volleys, never stays
+      shotgunner: { hits: 8, score: 260, color: "#ffd23f", pellets: 9, spread: 0.75 }           // a wide cluster of pellets (spreads more the further it flies)
+    },
+    // packs (enemies come in groups, not one by one). from = first wave it can appear, weight = how often
+    packs: {
+      fireteam:  { from: 1, weight: 4, make: (w) => { const g = w > 12 && Math.random() < 0.5 ? 2 : 1, l = []; for (let i = 0; i < g; i++) l.push("gunner", "shield"); if (w >= 4) l.push("rusher"); return l; } },
+      rushers:   { from: 1, weight: 3, make: (w) => Array(3 + (w > 8 ? 1 : 0)).fill("rusher") },
+      shotguns:  { from: 3, weight: 3, make: () => ["shotgunner", "shotgunner", "shield"] },
+      swarm:     { from: 4, weight: 2, make: (w) => Array(3 + Math.min(2, Math.floor(w / 10))).fill("death") },
+      squadron:  { from: 5, weight: 2, make: () => ["flyby", "flyby", "flyby"] },
+      artillery: { from: 6, weight: 2, make: () => ["cannoneer", "shield", "shield", "rusher"] }
+    }
+  };
+  // HARD copies of the ability settings (box 5) with longer cooldowns and half damage
+  function hardAbilities() {
+    const A = JSON.parse(JSON.stringify(ABILITIES)), H = HARD_MODE.abilities, cd = H.cooldown, dm = H.damage;
+    const X = A.exMachina; X.cooldown *= cd; X.tear.cooldown *= cd; X.throwDamage *= dm; X.punchDamage *= dm; X.barrage.damage *= dm; X.tear.pieceDamage *= dm;
+    const V = A.heavenly; V.charm.cooldown *= cd; V.charm.allyDamage *= dm; V.rods.cooldown *= cd; V.rods.chainTargets = H.rodChain;
+    V.rods.chainDamage *= dm; V.rods.bossDamage *= dm; V.freedom.bombDamage *= dm; V.freedom.missileDamage *= dm; V.freedom.gunDamage *= dm;
+    const R = A.spaceRapture; R.rapture.cooldown *= cd; R.rapture.bossDrain *= dm; R.shift.waves = H.shiftWaves;
+    R.chain.cooldown *= cd; R.chain.hitDamage *= dm; R.chain.bossHit *= dm; R.chain.shockDamage *= dm; R.chain.bossShockDamage *= dm;
+    return A;
+  }
   // ════════════════════════════════════════════════════════════════════
 
   const W = 540;                  // the playfield, always measured "upright" (W across)
@@ -419,11 +505,13 @@
       // enemies are squeezed into the part of the field the HUD doesn't cover (matters in landscape)
       const LANE = LAND ? { x0: 92, x1: W - 82 } : { x0: 0, x1: W };
       const LK = (LANE.x1 - LANE.x0) / W, X = (v) => LANE.x0 + v * LK;
-      const AB = ps.ability === "exMachina" ? ABILITIES.exMachina : null;   // Vinendder's gauntlets
-      const HV = ps.ability === "heavenly" ? ABILITIES.heavenly : null;     // Ganesh's Heavenly Damnation
-      if (HV && api.loadSounds) api.loadSounds("heavenly");                // his airstrike sounds are only loaded when he flies
-      const RP = ps.ability === "spaceRapture" ? ABILITIES.spaceRapture.rapture : null;   // Varun's Space Rapture
-      if (RP && api.loadSounds) api.loadSounds("rapture");
+      const HARD = api.mode === "hard" ? HARD_MODE : null;                  // HARD MODE (box 7)
+      const ABS = HARD ? hardAbilities() : ABILITIES;                       // HARD: tuned copies of the abilities
+      const AB = ps.ability === "exMachina" ? ABS.exMachina : null;   // Vinendder's gauntlets
+      const HV = ps.ability === "heavenly" ? ABS.heavenly : null;     // Ganesh's Heavenly Damnation
+      if ((HV || HARD) && api.loadSounds) api.loadSounds("heavenly");      // (HARD: Mega Ganesh's bombs use them too)                // his airstrike sounds are only loaded when he flies
+      const RP = ps.ability === "spaceRapture" ? ABS.spaceRapture.rapture : null;   // Varun's Space Rapture
+      if ((RP || HARD) && api.loadSounds) api.loadSounds("rapture");     // (HARD: the TIME RIP uses cero-reverse)
       const allFaces = [];
       FRIENDS.forEach((f) => (f.img || []).forEach((img) => allFaces.push({ img, f })));
       const pilot = pixelFace(friend.img[0], 20);
@@ -480,7 +568,7 @@
       const waveSpd = () => 1 + (S.wave - 1) * WAVES.speedPerWave;
       const waveFire = () => 1 + (S.wave - 1) * WAVES.firePerWave;
       function enemy(type, x, y, extra = {}) {
-        const T = ETYPE[type], face = pick(allFaces);
+        const T = ETYPE[type] || { hp: 1, score: 0, color: "#fff" }, face = pick(allFaces);
         const e = Object.assign({
           type, x, y, r: type === "jet" || type === "escort" ? 22 : 26, hp: Math.ceil(T.hp * waveHp()), score: T.score, color: T.color,
           sprite: type === "jet" || type === "escort" ? null : pixelFace(face.img, 20), t: 0, hit: 0, fire: rnd(0.8, 1.8), bx: x, phase: 0, ty: rnd(130, 280),
@@ -491,6 +579,7 @@
         return e;
       }
       function spawnGroup(g) {
+        if (g.members) return spawnPack(g);
         const sp = waveSpd();
         if (g.type === "drifter") {
           if (g.form === "vee") { const c = X(rnd(150, W - 150)); for (let i = 0; i < g.n; i++) enemy("drifter", c + (i - (g.n - 1) / 2) * 56 * LK, -40 - Math.abs(i - (g.n - 1) / 2) * 55); }
@@ -521,6 +610,550 @@
         return q;
       }
 
+      // ---------- HARD MODE enemies (settings box 7) ----------
+      const HT = HARD ? HARD.types : null;
+      const REF_DMG = STAT.damage(5);                      // "base hits" are counted with an average pilot's plain shot
+      const hardHp = () => Math.pow(1 + HARD.hpStep, Math.floor((S.wave - 1) / HARD.hpEvery));
+      const hardSpd = () => HARD.speed * waveSpd();
+      const aimSkill = () => HARD.aim.from + (HARD.aim.to - HARD.aim.from) * clamp((S.wave - 1) / (HARD.aim.atWave - 1), 0, 1);
+      // where an enemy aims: the ship, plus part of where it is heading (the part grows with the waves)
+      function predict(x, y, sp) {
+        const p = S.p, t = Math.hypot(p.x - x, p.y - y) / Math.max(1, sp), k = aimSkill();
+        return { x: clamp(p.x + (p.vx || 0) * t * k, X(16), X(W - 16)), y: clamp(p.y + (p.vy || 0) * t * k, 40, H - 30) };
+      }
+      function aimPred(x, y, sp, turn = 0) { const q = predict(x, y, sp), a = Math.atan2(q.y - y, q.x - x) + turn; return [Math.cos(a) * sp, Math.sin(a) * sp]; }
+      const hardShot = (x, y, vx, vy, c, mul = 1, r = 0) => S.eb.push({ x, y, vx, vy, c, dmg: HARD.damage * mul, r });
+      function hardEnemy(type, x, y, extra = {}) {
+        const T = HT[type];
+        const base = { hard: true, hp: Math.max(1, Math.ceil(T.hits * REF_DMG * hardHp())), score: Math.round(T.score * HARD.points),
+          color: T.color, r: type === "flyby" ? 22 : 26, st: "enter", stT: 0, hx: x, hy: 160, wait: rnd(0.4, 1.4) };
+        if (type === "flyby") base.sprite = null;           // drawn as a white jet, no face
+        return enemy(type, x, y, Object.assign(base, extra));
+      }
+      function buildHardWave(w) {
+        const n = HARD.firstEnemies + HARD.perWave * (w - 1), q = [];
+        const names = Object.keys(HARD.packs).filter((k) => w >= HARD.packs[k].from);
+        let left = n;
+        while (left > 0) {
+          let r = Math.random() * names.reduce((a, k) => a + HARD.packs[k].weight, 0), name = names[0];
+          for (const k of names) { r -= HARD.packs[k].weight; if (r <= 0) { name = k; break; } }
+          const members = HARD.packs[name].make(w).slice(0, left);
+          q.push({ type: "pack", pack: name, members, n: members.length }); left -= members.length;
+        }
+        return q;
+      }
+      const makeWave = (w) => (HARD ? buildHardWave(w) : buildWave(w));
+      // a pack arrives together: shooters at the back, meatshields in front of them, rushers and shotgunners closer in
+      function spawnPack(g) {
+        const cx = X(rnd(120, W - 120)), shooters = [], shields = [], k = H / 900;
+        const rows = { cannoneer: [80, 130], gunner: [100, 180], shield: [170, 250], rusher: [170, 280], shotgunner: [230, 320], death: [60, 60] };
+        g.members.forEach((type, i) => {
+          if (type === "flyby") {
+            const side = Math.random() < 0.5 ? -1 : 1;
+            hardEnemy("flyby", side < 0 ? -50 - i * 80 : W + 50 + i * 80, rnd(90, 230) * k + i * 16, { dir: -side, st: "fly", vols: 0, volT: rnd(0.3, 0.7), sprite: null });
+            return;
+          }
+          const hx = clamp(cx + (i - (g.members.length - 1) / 2) * 64 * LK, X(36), X(W - 36)), row = rows[type];
+          const e = hardEnemy(type, hx, -40 - i * 34, { hx, hy: rnd(row[0], row[1]) * k });
+          if (type === "shield") shields.push(e); else if (type === "gunner" || type === "cannoneer" || type === "shotgunner") shooters.push(e);
+        });
+        shields.forEach((e, i) => (e.ward = shooters[i % Math.max(1, shooters.length)] || null));
+      }
+      function steer(e, tx, ty, sp, dt) {
+        const dx = tx - e.x, dy = ty - e.y, l = Math.hypot(dx, dy) || 1, m = Math.min(sp * dt, l);
+        e.x += (dx / l) * m; e.y += (dy / l) * m; return l;
+      }
+      // Hard enemies never just fly past and leave: if you get level with or past them, they back off to stay in front of you
+      function stayInFront(e, dt) {
+        const p = S.p;
+        if (e.y > p.y - 90) e.y -= 190 * hardSpd() * dt;
+        e.y = Math.max(34, e.y); e.x = clamp(e.x, X(22), X(W - 22));
+      }
+      function hardMove(e, dt) {
+        const T = HT[e.type], p = S.p, sp = hardSpd();
+        e.stT += dt;
+        if (e.type === "flyby") {
+          e.x += e.dir * 300 * sp * dt; e.y += Math.cos(e.t * 2.2) * 30 * dt;
+          if (e.x > X(10) && e.x < X(W - 10)) e.entered = true;
+          e.volT -= dt;
+          if (e.entered && e.vols < T.volleys && e.volT <= 0) {
+            e.vols++; e.volT = 0.75;
+            for (let i = 0; i < T.volley; i++) { const [vx, vy] = aimPred(e.x, e.y, 330 * sp, (i - (T.volley - 1) / 2) * 0.09); hardShot(e.x, e.y + 14, vx, vy, "#f5f7ff"); }
+          }
+          if (e.entered && (e.x < -60 || e.x > W + 60)) e.gone = true;          // the only Hard enemy that leaves (no points)
+          return;
+        }
+        if (e.st === "enter") {                                                  // fly in to its place
+          if (e.type === "death") { e.y += 220 * sp * dt; if (e.y > 50) { e.st = "dive"; e.stT = 0; const [vx, vy] = aimPred(e.x, e.y, 240 * sp); e.vx = vx; e.vy = vy; } return; }
+          if (steer(e, e.hx, e.hy, 240 * sp, dt) < 4) { e.st = "idle"; e.stT = 0; }
+          return;
+        }
+        switch (e.type) {
+          case "death": {                                                        // keeps turning toward where you'll be
+            const v = 240 * sp, [tx, ty] = aimPred(e.x, e.y, v), cur = Math.atan2(e.vy, e.vx), want = Math.atan2(ty, tx);
+            let d = ((want - cur + Math.PI * 3) % (Math.PI * 2)) - Math.PI; d = clamp(d, -2.4 * dt, 2.4 * dt);
+            e.vx = Math.cos(cur + d) * v; e.vy = Math.sin(cur + d) * v;
+            e.x += e.vx * dt; e.y += e.vy * dt;
+            if (e.y > H - 20 || e.y < 20) e.vy *= -1; if (e.x < X(16) || e.x > X(W - 16)) e.vx *= -1;
+            e.x = clamp(e.x, X(16), X(W - 16)); e.y = clamp(e.y, 20, H - 20);
+            return;
+          }
+          case "rusher":
+            if (e.st === "idle") { e.x += Math.sin(e.t * 2.4) * 18 * dt; stayInFront(e, dt); if (e.stT > e.wait) { e.st = "lock"; e.stT = 0; e.lockT = rnd(T.lock[0], T.lock[1]); } }
+            else if (e.st === "lock") {
+              const q = predict(e.x, e.y, Math.hypot(p.x - e.x, p.y - e.y) / T.charge); e.aimX = q.x; e.aimY = q.y;
+              if (e.stT >= e.lockT) {                                            // locked: charge straight at that spot, no turning
+                const l = Math.hypot(e.aimX - e.x, e.aimY - e.y) || 1, v = Math.max(260, l / T.charge);
+                e.cvx = ((e.aimX - e.x) / l) * v; e.cvy = ((e.aimY - e.y) / l) * v; e.st = "charge"; e.stT = 0; SFX.jump && SFX.jump();
+              }
+            } else if (e.st === "charge") {
+              e.x += e.cvx * dt; e.y += e.cvy * dt;
+              if (e.stT > T.charge * 1.6 || e.y > H - 24 || e.y < 24 || e.x < X(14) || e.x > X(W - 14)) { e.st = "back"; e.stT = 0; e.hy = rnd(150, 280) * (H / 900); }
+            } else if (e.st === "back") { if (steer(e, e.hx, e.hy, 230 * sp, dt) < 6) { e.st = "idle"; e.stT = 0; e.wait = rnd(0.8, 1.8); } }
+            return;
+          case "gunner": case "cannoneer": case "shotgunner": {
+            const bs = e.type === "shotgunner" ? 340 * sp : 300 * sp;
+            e.x = clamp(e.x + Math.sin(e.t * 0.9) * 28 * dt, X(24), X(W - 24));
+            if (e.type === "shotgunner" && e.st !== "fire") e.y += clamp(p.y - 300 - e.y, -40, 40) * dt;   // closes in a little
+            stayInFront(e, dt);
+            if (e.st === "idle" && e.stT > e.wait) { e.st = "lock"; e.stT = 0; }
+            else if (e.st === "lock") {
+              const lockT = e.type === "gunner" ? T.lock : e.type === "cannoneer" ? T.lock : 0.6;
+              const q = predict(e.x, e.y, e.type === "cannoneer" ? Math.hypot(p.x - e.x, p.y - e.y) / T.travel : bs); e.aimX = q.x; e.aimY = q.y;
+              if (e.stT >= lockT) {
+                if (e.type === "cannoneer") {                                     // one huge slow ball
+                  const l = Math.hypot(e.aimX - e.x, e.aimY - e.y) || 1, v = l / T.travel;
+                  hardShot(e.x, e.y + 26, ((e.aimX - e.x) / l) * v, ((e.aimY - e.y) / l) * v, "#9b0f24", T.dmgMul, 15);
+                  shake(0.15); SFX.boom(); e.st = "idle"; e.stT = 0; e.wait = rnd(1.5, 2.5);
+                } else if (e.type === "shotgunner") {                             // a wide cluster
+                  const a0 = Math.atan2(e.aimY - e.y, e.aimX - e.x);
+                  for (let i = 0; i < T.pellets; i++) { const a = a0 + (i / (T.pellets - 1) - 0.5) * T.spread + rnd(-0.03, 0.03), v = bs * rnd(0.85, 1.1); hardShot(e.x, e.y + 20, Math.cos(a) * v, Math.sin(a) * v, "#ffd23f"); }
+                  e.st = "idle"; e.stT = 0; e.wait = rnd(1.6, 2.4);
+                } else { e.st = "fire"; e.stT = 0; e.shot = 0; }
+              }
+            } else if (e.st === "fire") {                                         // gunner burst
+              e.shot -= dt;
+              if (e.shot <= 0) { e.shot = 1 / (T.rate * Math.min(1.4, sp / HARD.speed)); const [vx, vy] = aimPred(e.x, e.y, bs, rnd(-0.06, 0.06)); hardShot(e.x, e.y + 22, vx, vy, "#ff3b3b"); }
+              if (e.stT >= T.burst) { e.st = "idle"; e.stT = 0; e.wait = rnd(1.2, 2.2); }
+            }
+            return;
+          }
+          case "shield": {                                                       // stands between its shooter and you
+            const w = e.ward && S.enemies.includes(e.ward) && !e.ward.gone ? e.ward : (e.ward = pickWhere(S.enemies, (o) => o.hard && (o.type === "gunner" || o.type === "cannoneer" || o.type === "shotgunner")));
+            if (w) { const dx = p.x - w.x, dy = p.y - w.y, l = Math.hypot(dx, dy) || 1; steer(e, w.x + (dx / l) * 66, w.y + (dy / l) * 66, 260 * sp, dt); }
+            else { steer(e, e.hx, e.hy, 120 * sp, dt); }
+            stayInFront(e, dt);
+            return;
+          }
+        }
+      }
+      // DEATH explodes when it dies (or reaches you): close enough and it hurts
+      function deathBlast(e) {
+        const R = HT.death.blast;
+        boom(e.x, e.y, ["#14141c", "#ff3b3b", "#ff8a1f", "#fff"], 40, 360, [3, 8]); ring(e.x, e.y, R, "#ff3b3b", 0.45); ring(e.x, e.y, R * 0.6, "#fff", 0.3);
+        shake(0.35); SFX.boom();
+        if (Math.hypot(S.p.x - e.x, S.p.y - e.y) < R + 12) hurt(e.x, HARD.damage);
+      }
+
+      // ╔═══════ HARD BOSS POWERS (settings: HARD_MODE.bosses) ═══════╗
+      // Mega Vinendder: gauntlet attacks (red warning first) · at 10%: the FINAL BARRAGE (caught once = ship destroyed;
+      //   Vinendder's own gauntlets can block it for the whole 10 s, then they break)
+      // Mega Ganesh: bombs on red zones · at 10%: OPPRESSION (your powers are sealed, twice the bombs, they never stop)
+      // Mega Varun: at 10% (not on wave 50): sends you back 5 waves, with the score you had then
+      // Wave 50 (all three): Ganesh's special first, Vinendder's only once Ganesh is gone; Varun's is never used.
+      const HBX = HARD ? HARD.bosses : null;
+      // Mega Vinendder's gauntlet: black armour, red plates and glowing seams, knuckle spikes. Drawn once, pointing DOWN.
+      let fistImg = null, fistGlow = null;
+      function getFist() {
+        return fistImg || (fistImg = makeImage(80, 112, (g) => {
+          g.fillStyle = "#08080c"; g.fillRect(24, 0, 32, 44);                       // forearm
+          g.fillStyle = "#1a1a24"; g.fillRect(27, 2, 26, 40);
+          g.fillStyle = "#3a0a10"; g.fillRect(24, 13, 32, 3); g.fillRect(24, 27, 32, 3);
+          g.fillStyle = "#ff2a2a"; g.fillRect(39, 3, 2, 36);                        // glowing seam
+          g.fillStyle = "#ff3b3b"; g.fillRect(19, 42, 42, 7);                       // wrist ring
+          g.fillStyle = "#ffb3b3"; g.fillRect(19, 42, 42, 2);
+          g.fillStyle = "#050508"; g.fillRect(9, 49, 62, 46);                       // the fist
+          g.fillStyle = "#15151e"; g.fillRect(12, 52, 56, 38);
+          g.fillStyle = "#a8101c"; g.fillRect(12, 52, 56, 7);                        // red plate
+          g.fillStyle = "#ff3b3b"; g.fillRect(15, 62, 50, 2); g.fillRect(15, 76, 50, 2);
+          g.fillStyle = "#08080c"; g.fillRect(2, 60, 11, 24); g.fillStyle = "#a8101c"; g.fillRect(4, 62, 7, 4);   // thumb
+          g.fillStyle = "#ff2a2a"; g.fillRect(34, 65, 12, 10); g.fillStyle = "#ffffff"; g.fillRect(37, 68, 6, 4);   // core
+          for (let i = 0; i < 4; i++) {                                              // knuckles + spikes
+            const x = 12 + i * 14;
+            g.fillStyle = "#1a1a24"; g.fillRect(x, 88, 13, 13);
+            g.fillStyle = "#ff3b3b"; g.fillRect(x, 98, 13, 3);
+            g.fillStyle = "#e9e9f2"; g.beginPath(); g.moveTo(x + 2, 101); g.lineTo(x + 6.5, 111); g.lineTo(x + 11, 101); g.fill();
+          }
+        }));
+      }
+      function getGlow() {
+        return fistGlow || (fistGlow = makeImage(96, 96, (g) => {
+          const r = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+          r.addColorStop(0, "rgba(255,40,40,.75)"); r.addColorStop(0.45, "rgba(200,10,20,.35)"); r.addColorStop(1, "rgba(120,0,0,0)");
+          g.fillStyle = r; g.fillRect(0, 0, 96, 96);
+        }));
+      }
+      // one fist at (x, y) pointing along angle a (radians), with its red glow
+      function drawFist(x, y, a, sc = 1, alpha = 1) {
+        ctx.globalAlpha = alpha * 0.85; ctx.drawImage(getGlow(), x - 62 * sc, y - 62 * sc, 124 * sc, 124 * sc);
+        ctx.globalAlpha = alpha; ctx.save(); ctx.translate(x, y); ctx.rotate(a - Math.PI / 2); ctx.scale(sc, sc);
+        ctx.drawImage(getFist(), -40, -56); ctx.restore(); ctx.globalAlpha = 1;
+      }
+      const fistFlame = (x, y, a, sc) => {                                      // thruster flame behind a flying fist
+        const bx = x - Math.cos(a) * 52 * sc, by = y - Math.sin(a) * 52 * sc, L = (40 + Math.random() * 24) * sc;
+        ctx.save(); ctx.translate(bx, by); ctx.rotate(a);
+        ctx.fillStyle = "rgba(255,60,30,.85)"; ctx.beginPath(); ctx.moveTo(0, -9 * sc); ctx.lineTo(-L, 0); ctx.lineTo(0, 9 * sc); ctx.fill();
+        ctx.fillStyle = "#ffd23f"; ctx.beginPath(); ctx.moveTo(0, -5 * sc); ctx.lineTo(-L * 0.6, 0); ctx.lineTo(0, 5 * sc); ctx.fill();
+        ctx.restore();
+      };
+      function sparks(x, y, n, sp = 260, cols = ["#ffffff", "#ffd23f", "#ff8a1f", "#ff3b3b"]) {
+        for (let i = 0; i < n; i++) { const a = rnd(0, Math.PI * 2), v = rnd(sp * 0.3, sp); addPart(x, y, Math.cos(a) * v, Math.sin(a) * v - 40, rnd(0.15, 0.45), 0.45, pick(cols), rnd(2, 4)); }
+      }
+      function bossPower(B, dt) {
+        const k = B.f.key, low = B.hp / B.maxHp <= HBX.special;
+        B.powT = (B.powT ?? rnd(1.5, 2.5)) - dt;
+        if (B.powT <= 0 && B.y >= B.ty - 2) {
+          if (k === "vinendder" && !(S.bar && S.bar.B === B)) { vinAttack(B); B.powT = HBX.vinendder.every * (S.bosses.length > 1 ? 1.5 : 1); }
+          else if (k === "ganesh") { const opp = S.opp === B; bombRaid(B, opp ? HBX.ganesh.oppBombs : HBX.ganesh.bombs); B.powT = opp ? HBX.ganesh.oppEvery : HBX.ganesh.every * (S.bosses.length > 1 ? 1.5 : 1); }
+          else B.powT = 9;
+        }
+        if (low && !B.specialDone && specialAllowed(B)) { B.specialDone = true; startSpecial(B); }
+      }
+      function specialAllowed(B) {
+        const triple = S.bosses.length > 1 || S.wave % WAVES.allBossesEvery === 0, k = B.f.key;
+        if (S.bar) return false;                                   // one special at a time
+        if (k === "varun") return !triple;
+        if (k === "vinendder" && triple) return !S.bosses.some((o) => o.f.key === "ganesh" && !o.dying);   // Ganesh's goes first
+        return true;
+      }
+      function startSpecial(B) {
+        const k = B.f.key;
+        if (k === "ganesh") {
+          S.opp = B;
+          banner("OPPRESSION", "YOUR POWERS ARE SEALED", "#ff3b3b", 3);
+          if (AB && S.ab.on > 0) endAbility();
+          if (HV && S.hv.on > 0) S.hv.on = 0.001;
+          if (RP && S.rp.on && !S.rp.shift) toggleRapture();
+          S.flash = 0.4; S.flashC = "#ff3b3b"; shake(0.9); SFX.warn(); haptic("boss");
+        } else if (k === "vinendder") {
+          S.bar = { B, phase: "warn", t: 0, hitT: 0, thud: 0, caught: null, block: null, hp: B.hp };
+          S.bfists = [];                                            // his other attacks stop for the barrage
+          banner("FINAL BARRAGE", "STAY OUT OF THE RED", "#ff3b3b", 2.4);
+          SFX.warn(); haptic("boss"); shake(0.4);
+        } else if (k === "varun") sendBack(B);
+      }
+      function liftOppression() { S.opp = null; banner("POWERS RESTORED", "", "#2bd96b", 1.8); SFX.power(); }
+      // Mega Varun bends time: back 5 waves, and the score you had back then.
+      // TIME RIP: everything freezes → the screen cracks → a REVERSE warp (waves and score roll backwards) → it slams shut
+      // (timed to cero-reverse.m4a, which sucks in at 3.05 s)
+      const RIP = { freeze: 0.55, close: 3.05, end: 3.7 };
+      function sendBack(B) {
+        const target = Math.max(1, S.wave - HBX.varun.back);
+        S.rip = { t: 0, from: S.wave, to: target, s0: S.score, s1: Math.min(S.score, (S.scoreAt && S.scoreAt[target]) ?? 0), shown: S.wave, shake: 0,
+          cracks: Array.from({ length: 11 }, (_, i) => { const a0 = (i / 11) * Math.PI * 2 + rnd(-0.2, 0.2); let x = 0, y = 0, a = a0; const pts = [[0, 0]];
+            for (let k = 0; k < 9; k++) { a += rnd(-0.5, 0.5); const l = rnd(40, 90); x += Math.cos(a) * l; y += Math.sin(a) * l; pts.push([x, y]); } return pts; }) };
+        boom(B.x, B.y, C_RAPT || ["#b18cff", "#fff"], 60, 420, BIG); ring(B.x, B.y, B.r * 2.2, "#b18cff", 0.6);
+        S.enemies.length = 0; S.queue.length = 0; S.eb.length = 0; S.items.length = 0; S.bosses = S.bosses.filter((o) => o !== B);
+        S.hbombs = []; S.bfists = [];
+        S.p.inv = 99; S.flash = 0.5; S.flashC = "#b18cff";
+        banner("TIME RIP", "SENT BACK " + HBX.varun.back + " WAVES", "#b18cff", 3.4);
+        if (!(api.sound && api.sound("ceroReverse"))) SFX.warn();
+        haptic("boss");
+      }
+      function updateRip(dt) {
+        const R = S.rip, p = S.p;
+        R.t += dt;
+        if (R.t < RIP.freeze) { R.shake = R.t / RIP.freeze; return; }          // frozen, cracking
+        if (R.t < RIP.close) {                                                // the reverse warp
+          const k = (R.t - RIP.freeze) / (RIP.close - RIP.freeze), shown = Math.round(R.from - (R.from - R.to) * Math.min(1, k * 1.15));
+          if (shown !== R.shown) { R.shown = shown; S.wave = shown; SFX.select(); haptic("hit"); shake(0.35); }
+          S.score = Math.round(R.s0 + (R.s1 - R.s0) * Math.min(1, k * 1.1));
+          R.shake = 0.6 + 0.4 * k;
+          return;
+        }
+        if (!R.closed) { R.closed = true; S.flash = 0.9; S.flashC = "#ffffff"; SFX.big(); shake(1); haptic("boss"); ring(p.x, p.y, 420, "#ffffff", 0.6); ring(p.x, p.y, 260, "#b18cff", 0.5); }
+        R.shake = Math.max(0, 1 - (R.t - RIP.close) / (RIP.end - RIP.close));
+        if (R.t >= RIP.end) {
+          S.score = R.s1; S.wave = R.to - 1; S.state = "break"; S.stateT = 1.6; p.inv = 2; S.rip = null;
+          banner("WAVE " + R.to + " AGAIN", "TIME IS NOT ON YOUR SIDE", "#b18cff", 2.2);
+        }
+      }
+      function drawRip() {
+        const R = S.rip, p = S.p, now = performance.now() / 1000, cx = p.x, cy = p.y;
+        const k = R.t < RIP.freeze ? 0 : Math.min(1, (R.t - RIP.freeze) / (RIP.close - RIP.freeze));
+        const closing = R.t >= RIP.close, ck = closing ? Math.min(1, (R.t - RIP.close) / (RIP.end - RIP.close)) : 0;
+        ctx.globalAlpha = Math.min(0.82, R.t / RIP.freeze * 0.5 + k * 0.35) * (1 - ck); ctx.fillStyle = "#07031a"; ctx.fillRect(-60, -60, W + 120, H + 120);
+        // the cracks in time, spreading from your ship
+        const grow = Math.min(1, R.t / RIP.freeze);
+        ctx.globalAlpha = (closing ? 1 - ck : 1) * 0.9; ctx.lineWidth = 2.5;
+        for (const c of R.cracks) {
+          const n = Math.max(1, Math.floor(c.length * grow));
+          ctx.strokeStyle = "#d9c2ff"; ctx.beginPath(); ctx.moveTo(cx, cy);
+          for (let i = 1; i < n; i++) ctx.lineTo(cx + c[i][0] * (1 + k * 0.6), cy + c[i][1] * (1 + k * 0.6));
+          ctx.stroke();
+        }
+        if (k > 0 && !closing) {
+          // rings pouring INTO the ship (a rewind)
+          const maxR = Math.hypot(W, H);
+          for (let i = 0; i < 16; i++) {
+            const u = 1 - ((now * 1.35 + i / 16) % 1), r = u * u * maxR;
+            ctx.globalAlpha = (0.15 + 0.6 * (1 - u)) * Math.min(1, k * 3); ctx.strokeStyle = i % 3 === 0 ? "#ffe7a3" : i % 3 === 1 ? "#b18cff" : "#ffffff";
+            ctx.lineWidth = 2 + 10 * u; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+          }
+          // star streaks rushing inward
+          ctx.fillStyle = "#ffffff";
+          for (let i = 0; i < (LOW ? 18 : 40); i++) {
+            const a = i * 2.39996, u = 1 - ((now * 1.8 + i * 0.137) % 1), d = 40 + u * maxR * 0.7;
+            ctx.globalAlpha = 0.25 + 0.6 * (1 - u); const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+            ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillRect(-30 * (1 - u) - 4, -1, 30 * (1 - u) + 8, 2); ctx.restore();
+          }
+          // the rewind counter
+          ctx.globalAlpha = 1;
+          upright(cx, cy - 150, () => {
+            const glitch = Math.floor(now * 20) % 7 === 0 ? rnd(-4, 4) : 0;
+            txt("<<  REWIND", glitch, -34, "#b18cff", 12, "center");
+            txt("WAVE " + R.shown, -glitch, 0, "#ffffff", 22, "center");
+          });
+        }
+        if (closing) {                                                         // it slams shut
+          ctx.globalAlpha = 1 - ck; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 8 * (1 - ck);
+          ctx.beginPath(); ctx.arc(cx, cy, 30 + 400 * ck, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      // ---- Mega Vinendder's gauntlet attacks (each shows its warning first) ----
+      //   line  : one fist flies straight at where you're going
+      //   twin  : both fists at once, crossing paths (an X)
+      //   volley: three quick fists in a fan
+      //   slam  : a fist drops from above onto a red circle
+      //   sweep : a fist sweeps sideways across a red band at your height
+      function vinAttack(B) {
+        S.bfists = S.bfists || [];
+        const V = HBX.vinendder, opts = { line: 3, twin: 2, volley: 2, slam: 2, sweep: 2 };
+        let r = Math.random() * 11, kind = "line"; for (const k in opts) { r -= opts[k]; if (r <= 0) { kind = k; break; } }
+        const hand = (side) => ({ x: B.x + side * B.r * 1.15, y: B.y + B.r * 0.35 });
+        const line = (from, to, delay = 0) => { const a = Math.atan2(to.y - from.y, to.x - from.x); S.bfists.push({ kind: "line", B, x: from.x, y: from.y, sx: from.x, sy: from.y, a, dx: Math.cos(a), dy: Math.sin(a), phase: "warn", t: V.warn + delay, warn: V.warn + delay }); };
+        if (kind === "line") { const side = (B.fistSide = -(B.fistSide || 1)), h = hand(side); line(h, predict(h.x, h.y, V.fistSpeed)); }
+        else if (kind === "twin") { const q = predict(B.x, B.y, V.fistSpeed); line(hand(-1), { x: q.x + 70, y: q.y }); line(hand(1), { x: q.x - 70, y: q.y }); }
+        else if (kind === "volley") { const side = (B.fistSide = -(B.fistSide || 1)), h = hand(side), q = predict(h.x, h.y, V.fistSpeed); for (let i = -1; i <= 1; i++) { const a = Math.atan2(q.y - h.y, q.x - h.x) + i * 0.22; line(h, { x: h.x + Math.cos(a) * 500, y: h.y + Math.sin(a) * 500 }, (i + 1) * 0.18); } }
+        else if (kind === "slam") { const q = predict(S.p.x, -40, V.fistSpeed * 0.8); S.bfists.push({ kind: "slam", B, x: q.x, y: -80, tx: q.x, ty: clamp(S.p.y, 120, H - 40), r: 78, phase: "warn", t: V.warn * 1.15, warn: V.warn * 1.15 }); }
+        else { const dir = S.p.x < W / 2 ? 1 : -1, y = clamp(S.p.y + (S.p.vy || 0) * 0.4 * aimSkill(), 140, H - 40); S.bfists.push({ kind: "sweep", B, x: dir > 0 ? -70 : W + 70, y, dir, phase: "warn", t: V.warn, warn: V.warn }); }
+        SFX.select();
+      }
+      // Mega Ganesh calls bombs: red circles first, then they land
+      function bombRaid(B, n) {
+        S.hbombs = S.hbombs || [];
+        const G = HBX.ganesh, spots = [];
+        for (let i = 0; i < n; i++) {
+          let q = null;
+          for (let tries = 0; tries < 6; tries++) {                          // spread out (not all on one spot)
+            q = i === 0 ? predict(B.x, B.y, 420) : i < n * 0.6 ? { x: S.p.x + rnd(-260, 260), y: S.p.y + rnd(-300, 140) } : { x: rnd(40, W - 40), y: rnd(120, H - 40) };
+            q = { x: clamp(q.x, X(30), X(W - 30)), y: clamp(q.y, 90, H - 40) };
+            if (spots.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > G.radius * 1.1)) break;
+          }
+          spots.push(q);
+          S.hbombs.push({ x: q.x, y: q.y, t: G.warn + i * 0.05, warn: G.warn + i * 0.05, r: G.radius });
+        }
+      }
+      // can Vinendder's own gauntlets (the player's) stop this? (they're out and close to the ship)
+      const gauntletsUp = () => AB && S.ab.on > 0 && S.ab.arms.some((a) => a.mode !== "hidden" && a.mode !== "return");
+      function blockFist(f) {
+        f.gone = true;
+        const A = S.ab, arm = A.arms.reduce((b, a) => (a.mode !== "hidden" && (!b || d2(a, f) < d2(b, f)) ? a : b), null);
+        if (arm && arm.mode !== "punch" && arm.mode !== "block") { arm.vx += (f.x - arm.x) * 9; arm.vy += (f.y - arm.y) * 9; arm.av += rnd(-12, 12); arm.recoil = 0.25; }
+        sparks(f.x, f.y, 26, 340); ring(f.x, f.y, 60, "#ffffff", 0.3); ring(f.x, f.y, 90, "#ff3b3b", 0.35);
+        say("BLOCKED!", clamp(f.x - 40, 10, W - 120), f.y - 30, "#5b7cff", 9);
+        armHit(1); shake(0.45, rnd(-10, 10), rnd(-10, 10)); haptic("hit");
+        armDamage(8);
+      }
+      function updateBossFx(dt) {
+        const p = S.p;
+        if (S.opp && (!S.bosses.includes(S.opp) || S.opp.dying)) liftOppression();
+        // bombs
+        if (S.hbombs) {
+          for (const b of S.hbombs) {
+            b.t -= dt;
+            if (b.t <= 0 && !b.gone) {
+              b.gone = true;
+              boom(b.x, b.y, ["#ff3b3b", "#ff8a1f", "#ffd23f", "#ffffff"], LOW ? 14 : 30, 360, BIG); ring(b.x, b.y, b.r * 1.3, "#ff8a1f", 0.45);
+              shake(HBX.ganesh.shake, rnd(-12, 12), rnd(-12, 12));
+              if (!(api.sound && api.sound("bombHit"))) SFX.boom();
+              if (Math.hypot(p.x - b.x, p.y - b.y) < b.r + 10) hurt(b.x, HBX.ganesh.damage);
+            }
+          }
+          prune(S.hbombs, (b) => !b.gone);
+        }
+        // gauntlet attacks
+        if (S.bfists) {
+          const V = HBX.vinendder;
+          for (const f of S.bfists) {
+            if (f.phase === "warn") { f.t -= dt; if (f.t <= 0) { f.phase = "go"; SFX.jump2(); } continue; }
+            if (f.kind === "line") { f.x += f.dx * V.fistSpeed * dt; f.y += f.dy * V.fistSpeed * dt; }
+            else if (f.kind === "sweep") f.x += f.dir * V.fistSpeed * 0.85 * dt;
+            else if (f.kind === "slam") {
+              f.y += V.fistSpeed * 1.1 * dt;
+              if (f.y >= f.ty) {                                       // it lands: shockwave
+                f.gone = true; boom(f.tx, f.ty, ["#ff3b3b", "#ffffff", "#14141c", "#ff8a1f"], LOW ? 14 : 30, 340, BIG); ring(f.tx, f.ty, f.r * 1.4, "#ff3b3b", 0.5); ring(f.tx, f.ty, f.r, "#ffffff", 0.3);
+                shake(0.6); SFX.boom(); armHit(1.2);
+                if (Math.hypot(p.x - f.tx, p.y - f.ty) < f.r + 10) { if (gauntletsUp()) { sparks(p.x, p.y - 40, 24, 300); armDamage(8); } else hurt(f.tx, V.fistDamage); }
+                continue;
+              }
+            }
+            if (Math.random() < 0.7) addPart(f.x + rnd(-6, 6), f.y + rnd(-6, 6), rnd(-50, 50), rnd(-50, 50), 0.3, 0.3, pick(["#ff3b3b", "#ffb347", "#ffffff", "#14141c"]), 3);
+            const dd = Math.hypot(p.x - f.x, p.y - f.y);
+            if (!f.hit && gauntletsUp() && dd < 130 && f.kind !== "slam") { blockFist(f); continue; }   // your gauntlets catch it
+            if (!f.hit && dd < 36 && f.kind !== "slam") { f.hit = true; hurt(f.x, V.fistDamage); shake(0.5, (f.dx || f.dir || 0) * 20, (f.dy || 0) * 20); sparks(f.x, f.y, 14); }
+            if (f.x < -100 || f.x > W + 100 || f.y < -120 || f.y > H + 100) f.gone = true;
+          }
+          prune(S.bfists, (f) => !f.gone);
+        }
+        // the FINAL BARRAGE: it hangs straight down from Mega Vinendder, who slides after you
+        const R = S.bar;
+        if (R) {
+          const V = HBX.vinendder, B = R.B;
+          R.t += dt;
+          if (!S.bosses.includes(B) || B.dying) { if (R.block) endBlock(R, true); S.bar = null; return; }
+          R.x = B.x;
+          if (R.phase === "warn") { if (R.t >= V.barrageWarn) { R.phase = "on"; R.t = 0; SFX.big(); shake(0.7); } return; }
+          if (R.phase === "on") {
+            R.thud -= dt;
+            if (R.thud <= 0) { R.thud = R.block ? 0.04 : 0.06; if (S.hitSnd <= 0) { SFX.hit(); S.hitSnd = 0.035; } if (Math.random() < (R.block ? 0.3 : 0.15)) { if (!(api.sound && api.sound("armHit"))) SFX.boom(); } }
+            shake(0.05);
+            const inZone = Math.abs(p.x - R.x) < V.barrageWidth / 2 + 8 && p.y > B.y;
+            if (!R.caught && !R.block && inZone && !p.dead && p.inv <= 0) {
+              if (gauntletsUp()) startBlock(R);                         // Vinendder's gauntlets take the whole barrage
+              else { R.caught = { t: 0, x: p.x, y: p.y }; SFX.hurt(); haptic("boss"); say("CAUGHT!", clamp(p.x - 50, 10, W - 140), p.y - 60, "#ff3b3b", 14); }
+            }
+            if (R.block) updateBlock(R, dt);
+            if (R.caught) {                                                  // no escape
+              R.caught.t += dt; p.x = R.caught.x + rnd(-4, 4); p.y = R.caught.y + rnd(-4, 4); p.vx = p.vy = 0;
+              p.inv = 99;                                                  // only the crush itself counts (one life)
+              shake(0.25); if (Math.random() < 0.5) boom(p.x + rnd(-20, 20), p.y + rnd(-20, 20), ["#fff", "#ff3b3b", "#ffd23f"], 4, 160, SMALL);
+              if (R.caught.t >= V.crushTime) { R.caught = null; p.inv = 0; S.tmp.shield = 0; hurt(p.x, 999); S.flash = 0.5; S.flashC = "#ff3b3b"; }
+            }
+            if (R.t >= V.barrageTime) { R.phase = "end"; R.t = 0; if (R.caught) p.inv = 1; R.caught = null; if (R.block) endBlock(R, false); }
+            return;
+          }
+          if (R.phase === "end" && R.t > 0.6) S.bar = null;
+        }
+      }
+      // ---- the BLOCK: both gauntlets cross in front of the ship and hold the barrage off until it ends, then shatter ----
+      function startBlock(R) {
+        const A = S.ab, p = S.p;
+        R.block = { t: 0, t0: R.t, eq0: A.eq ?? 1, x: p.x, y: p.y };
+        A.arms.forEach((a) => { if (a.held) release(a, true); a.tgt = null; a.mode = "block"; a.striking = true; });
+        banner("HOLD THE LINE", "THE GAUNTLETS TAKE THE BARRAGE", "#5b7cff", 2.2);
+        SFX.big(); haptic("boss");
+      }
+      function updateBlock(R, dt) {
+        const A = S.ab, p = S.p, Bk = R.block;
+        Bk.t += dt;
+        p.x = Bk.x + rnd(-2, 2); p.y = Bk.y + rnd(-2, 2) + Math.min(14, Bk.t * 3); p.vx = p.vy = 0; p.inv = 99;
+        A.on = Math.max(A.on, 1);                                         // stays out until the barrage ends
+        const total = HBX.vinendder.barrageTime - Bk.t0;                  // the armour drains to nothing as it holds
+        A.eq = Math.max(0.001, Bk.eq0 * (1 - Bk.t / Math.max(0.5, total)));
+        const gy = p.y - 86;
+        A.arms.forEach((a, i) => {                                        // crossed guard, shuddering under the blows
+          const side = a.side, jit = Math.sin(S.t * 60 + i * 2) * 3;
+          a.x = p.x + side * 30 + jit; a.y = gy + 10 + Math.abs(jit); a.vx = 0; a.vy = 0; a.thrust = 1;
+          a.ang = -Math.PI / 2 - side * 0.42 + Math.sin(S.t * 47 + i) * 0.05; a.recoil = 0.1;
+        });
+        if (Math.random() < 0.9) sparks(p.x + rnd(-60, 60), gy - rnd(0, 20), LOW ? 3 : 7, 380);
+        if (Math.random() < 0.15) { ring(p.x + rnd(-40, 40), gy, 50, "#ffffff", 0.2); S.flash = Math.max(S.flash, 0.06); S.flashC = "#ff3b3b"; }
+        S.cam.extra = Math.max(S.cam.extra || 0, HBX.vinendder.blockShake); S.cam.trauma = Math.max(S.cam.trauma, 0.85);
+        haptic("hit");
+      }
+      function endBlock(R, early) {
+        const A = S.ab, p = S.p;
+        R.block = null; p.inv = 1.6;
+        A.arms.forEach((a) => { a.mode = "idle"; a.striking = false; });
+        if (!early) { boom(p.x, p.y - 80, ["#14141c", "#ff3b3b", "#ffffff", "#ffd23f"], 60, 420, BIG); gauntletsDestroyed(); banner("THE GAUNTLETS HELD", "…AND SHATTERED", "#5b7cff", 2.4); }
+      }
+      function drawBossFx() {
+        const now = performance.now() / 1000;
+        if (S.hbombs) for (const b of S.hbombs) {                        // red bomb zones, filling up as the bomb arrives
+          const k = 1 - b.t / b.warn;
+          ctx.globalAlpha = 0.14 + 0.12 * Math.abs(Math.sin(now * 10)); ctx.fillStyle = "#ff3b3b";
+          ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 0.85; ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 3; ctx.stroke();
+          ctx.globalAlpha = 0.35; ctx.fillStyle = "#ff8a1f"; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * k, 0, Math.PI * 2); ctx.fill();
+          if (b.t < 0.3) { ctx.globalAlpha = 1; ctx.fillStyle = "#14141c"; ctx.beginPath(); ctx.arc(b.x, b.y - b.t * 400, 9, 0, Math.PI * 2); ctx.fill(); }
+          ctx.globalAlpha = 1;
+        }
+        if (S.bfists) for (const f of S.bfists) drawVinAttack(f, now);
+        const R = S.bar;
+        if (R) drawBarrage(R, now);
+      }
+      function drawVinAttack(f, now) {
+        const V = HBX.vinendder, k = f.phase === "warn" ? 1 - f.t / f.warn : 1, blink = Math.floor(now * 10) % 2;
+        if (f.phase === "warn") {
+          ctx.save();
+          if (f.kind === "line") {                                        // a glowing lane with arrows running along it
+            ctx.translate(f.sx, f.sy); ctx.rotate(f.a); const L = 1500;
+            ctx.globalAlpha = 0.1 + 0.25 * k; ctx.fillStyle = "#ff3b3b"; ctx.fillRect(0, -22, L, 44);
+            ctx.globalAlpha = 0.55 + 0.45 * k; ctx.fillRect(0, -22, L, 2); ctx.fillRect(0, 20, L, 2);
+            ctx.globalAlpha = 0.9; ctx.fillStyle = "#ffffff"; ctx.fillRect(0, -1, L * k, 2);
+            ctx.fillStyle = "#14141c"; ctx.globalAlpha = 0.6;
+            for (let d = ((now * 500) % 70); d < L; d += 70) { ctx.beginPath(); ctx.moveTo(d, -12); ctx.lineTo(d + 14, 0); ctx.lineTo(d, 12); ctx.lineTo(d + 5, 0); ctx.fill(); }
+          } else if (f.kind === "slam") {                                 // the landing circle, closing in
+            ctx.globalAlpha = 0.16 + 0.2 * k; ctx.fillStyle = "#ff3b3b"; ctx.beginPath(); ctx.arc(f.tx, f.ty, f.r, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 0.9; ctx.strokeStyle = blink ? "#ff3b3b" : "#14141c"; ctx.lineWidth = 4; ctx.stroke();
+            ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.tx, f.ty, f.r * (1.6 - 0.6 * k), 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(f.tx - 14, f.ty); ctx.lineTo(f.tx + 14, f.ty); ctx.moveTo(f.tx, f.ty - 14); ctx.lineTo(f.tx, f.ty + 14); ctx.stroke();
+          } else {                                                        // the sweep band
+            ctx.globalAlpha = 0.12 + 0.22 * k; ctx.fillStyle = "#ff3b3b"; ctx.fillRect(0, f.y - 34, W, 68);
+            ctx.globalAlpha = 0.6 + 0.4 * k; ctx.fillRect(0, f.y - 34, W, 3); ctx.fillRect(0, f.y + 31, W, 3);
+            ctx.fillStyle = "#14141c"; ctx.globalAlpha = 0.55;
+            for (let d = ((now * 500) % 80); d < W; d += 80) { const x = f.dir > 0 ? d : W - d; ctx.beginPath(); ctx.moveTo(x, f.y - 14); ctx.lineTo(x + f.dir * 16, f.y); ctx.lineTo(x, f.y + 14); ctx.fill(); }
+          }
+          ctx.restore(); ctx.globalAlpha = 1;
+          return;
+        }
+        const a = f.kind === "slam" ? Math.PI / 2 : f.kind === "sweep" ? (f.dir > 0 ? 0 : Math.PI) : f.a, sc = 0.82;
+        const dx = Math.cos(a), dy = Math.sin(a);
+        for (let i = 3; i >= 1; i--) drawFist(f.x - dx * i * 30, f.y - dy * i * 30, a, sc, 0.16 * (4 - i));   // after-images
+        fistFlame(f.x, f.y, a, sc);
+        drawFist(f.x, f.y, a, sc, 1);
+      }
+      function drawBarrage(R, now) {
+        const V = HBX.vinendder, B = R.B, w = V.barrageWidth, top = B.y + B.r * 0.6, x0 = R.x - w / 2;
+        const guardY = R.block ? S.p.y - 96 : H, h = guardY - top;
+        if (R.phase === "warn") {                                          // the lane, flashing, hanging from the boss
+          const k = R.t / V.barrageWarn, on = Math.floor(now * 8) % 2;
+          ctx.globalAlpha = 0.12 + 0.22 * k; ctx.fillStyle = "#ff3b3b"; ctx.fillRect(x0, top, w, H - top);
+          ctx.globalAlpha = on ? 0.95 : 0.5; ctx.fillRect(x0, top, 4, H - top); ctx.fillRect(x0 + w - 4, top, 4, H - top);
+          ctx.globalAlpha = 0.65; ctx.fillStyle = "#14141c";
+          for (let y = top + ((now * 300) % 70); y < H; y += 70) { ctx.beginPath(); ctx.moveTo(R.x - 22, y); ctx.lineTo(R.x, y + 18); ctx.lineTo(R.x + 22, y); ctx.lineTo(R.x + 22, y + 7); ctx.lineTo(R.x, y + 25); ctx.lineTo(R.x - 22, y + 7); ctx.fill(); }
+          ctx.globalAlpha = 1;
+          drawFist(R.x - 46, top + 10 - k * 18, Math.PI / 2, 1.1, 0.6 + 0.4 * k); drawFist(R.x + 46, top + 10 - k * 18, Math.PI / 2, 1.1, 0.6 + 0.4 * k);   // winding up
+          return;
+        }
+        const fade = R.phase === "end" ? Math.max(0, 1 - R.t / 0.6) : 1;
+        ctx.globalAlpha = 0.18 * fade; ctx.fillStyle = "#ff3b3b"; ctx.fillRect(x0, top, w, H - top);
+        ctx.globalAlpha = 0.25 * fade; ctx.fillStyle = "#14141c"; ctx.fillRect(x0 + w * 0.3, top, w * 0.4, H - top);
+        ctx.globalAlpha = 0.55 * fade; ctx.fillStyle = "#ffffff";                                   // speed lines
+        for (let i = 0; i < (LOW ? 8 : 20); i++) { const lx = x0 + ((i * 37.7 + now * 900) % w), ly = top + ((i * 211 + now * 2600) % (H - top)); ctx.fillRect(lx, ly, 2, 70); }
+        // a flurry of big fists punching down the lane (they stop at the guard while the gauntlets block)
+        const n = LOW ? 6 : 11, F = 1;
+        for (let i = 0; i < n; i++) {
+          const ph = (now * 6.5 + i / n) % 1, seed = Math.floor(now * 6.5 + i / n) * 13 + i * 7;
+          const fx = x0 + 36 + ((seed * 37) % (w - 72)), reach = h * (R.block ? 0.92 : 0.4 + ((seed * 17) % 55) / 100);
+          const fy = top + reach * Math.min(1, ph * 2.4), sc = 0.78 + ((seed * 7) % 4) * 0.07, al = fade * (ph < 0.8 ? 1 : (1 - ph) / 0.2);
+          drawFist(fx, fy - 26, Math.PI / 2, sc, al * 0.22); drawFist(fx, fy - 13, Math.PI / 2, sc, al * 0.4);
+          drawFist(fx, fy, Math.PI / 2, sc, al * F);
+          if (ph > 0.4 && ph < 0.48) {                                     // impact star
+            ctx.globalAlpha = fade; ctx.fillStyle = "#ffffff"; ctx.fillRect(fx - 18, fy + 46, 36, 4); ctx.fillRect(fx - 2, fy + 30, 4, 36);
+            ctx.fillStyle = "#ff3b3b"; ctx.fillRect(fx - 10, fy + 40, 20, 3);
+          }
+        }
+        drawFist(R.x - 50, top + 6 + Math.sin(now * 40) * 10, Math.PI / 2, 1.15, fade); drawFist(R.x + 50, top + 6 + Math.cos(now * 40) * 10, Math.PI / 2, 1.15, fade);   // his own two at the top
+        ctx.globalAlpha = 1;
+        if (R.block) {                                                      // the clash line where the barrage meets the guard
+          ctx.globalAlpha = 0.5 + 0.5 * Math.random(); ctx.fillStyle = "#ffffff"; ctx.fillRect(x0 + 20, guardY + 38, w - 40, 3);
+          ctx.fillStyle = "#5b7cff"; ctx.fillRect(x0 + 30, guardY + 42, w - 60, 2); ctx.globalAlpha = 1;
+        }
+      }
+
       // ---------- Bosses ----------
       function startBossWave(triple) {
         const round = Math.floor(S.wave / WAVES.bossEvery) || 1;
@@ -546,10 +1179,11 @@
       // ---------- Waves + permanent upgrades ----------
       function nextWave() {
         S.wave++;
-        const triple = S.wave % WAVES.allBossesEvery === 0, boss = triple || S.wave % WAVES.bossEvery === 0;
+        if (HARD) (S.scoreAt = S.scoreAt || {})[S.wave] = S.score;   // for Mega Varun's TIME RIP
+        const triple = S.wave % WAVES.allBossesEvery === 0, boss = triple || S.wave % WAVES.bossEvery === 0 || (HARD && HARD.testBossWave1 && S.wave === 1);
         S.state = "fight";
-        if (boss) { S.queue = buildWave(Math.max(1, S.wave - 8)).slice(0, 2); startBossWave(triple); }
-        else { S.queue = buildWave(S.wave); banner("WAVE " + S.wave, S.wave === 1 ? "GOOD LUCK, " + friend.name.toUpperCase() : (WAVES.bossEvery - (S.wave % WAVES.bossEvery)) + " TO THE BOSS", "#ffd23f", 2); }
+        if (boss) { S.queue = makeWave(Math.max(1, S.wave - 8)).slice(0, 2); startBossWave(triple); }
+        else { S.queue = makeWave(S.wave); banner((HARD ? "HARD · " : "") + "WAVE " + S.wave, S.wave === 1 ? (HARD ? "KILL THEM ALL, " : "GOOD LUCK, ") + friend.name.toUpperCase() : (WAVES.bossEvery - (S.wave % WAVES.bossEvery)) + " TO THE BOSS", HARD ? "#ff3b3b" : "#ffd23f", 2); }
         S.spawnT = 1.2;
       }
       function waveCleared() {
@@ -562,13 +1196,14 @@
         if (S.upgOwed) offerUpgrade();             // (SPATIAL SHIFT can owe more than one)
       }
       function offerUpgrade() {
-        const open = Object.keys(UPGRADES).filter((k) => (k === "gun" ? S.perm.gun - 1 : S.perm[k]) < UPGRADES[k].max);
+        const upMax = (k) => (HARD && k === "hp" ? HARD.maxArmour : UPGRADES[k].max);
+        const open = Object.keys(UPGRADES).filter((k) => (k === "gun" ? S.perm.gun - 1 : S.perm[k]) < upMax(k));
         if (!open.length) { S.upgOwed = 0; return; }
         const choices = [];
         while (choices.length < Math.min(3, open.length)) { const k = pick(open); if (!choices.includes(k)) choices.push(k); }
         const cards = choices.map((k) => {
           const lv = k === "gun" ? S.perm.gun - 1 : S.perm[k];
-          return Object.assign({ id: k, level: lv, max: UPGRADES[k].max }, UPGRADES[k]);
+          return Object.assign({}, UPGRADES[k], { id: k, level: lv, max: upMax(k) });
         });
         S.state = "choose"; keys.boost = false; ptr.on = false;
         const done = (id) => {
@@ -599,10 +1234,10 @@
       }
 
       // ---------- Player ----------
-      function hurt(fromX) {
+      function hurt(fromX, dmg = 1) {
         const p = S.p;
         if (p.inv > 0 || S.tmp.shield > 0 || p.dead || (RP && S.rp.on && S.rp.t < S.rp.resumeAt + RP.freezeTime) || (CHN && S.ch.on)) return;
-        p.hp--; S.st.hits++; p.inv = 1.3; p.flash = 0.2; S.flash = 0.22; S.flashC = "#ff3b3b"; SFX.hurt(); haptic("hit");
+        p.hp -= dmg; S.st.hits++; p.inv = 1.3; p.flash = 0.2; S.flash = 0.22; S.flashC = "#ff3b3b"; SFX.hurt(); haptic("hit");
         shake(0.45, (p.x - (fromX ?? p.x)) * 0.08, 6);
         boom(p.x, p.y, ["#ff3b3b", "#ffd23f", "#fff"], 14, 220);
         S.combo = 0;
@@ -621,13 +1256,23 @@
         S.st.powerups++;
         SFX.power(); haptic("pick"); boom(x, y, [P.color, "#fff"], 16, 200); ring(x, y, 60, P.color, 0.4);
         if (TEMP_TIME[kind]) S.tmp[kind] = Math.max(S.tmp[kind], 0) + TEMP_TIME[kind] * (S.tmp[kind] > 0 ? 0.6 : 1);   // stacking extends the timer
-        if (kind === "life") p.lives = Math.min(9, p.lives + 1);
+        if (kind === "life") { const cap = HARD ? HARD.maxLives : 9; if (HARD && p.lives >= cap) S.score += 500; p.lives = Math.min(cap, p.lives + 1); }
         if (kind === "heal") { if (p.hp >= maxHp()) S.score += 250; p.hp = maxHp(); }
         if (kind === "boost") p.boost = tankSize();
         say(P.text, clamp(x - 70, 10, W - 200), y - 10, P.color);
       }
+      // HARD: abilities deal half damage, so a move that would wipe an enemy out takes half its health instead.
+      // true = it survived (it stays in the fight)
+      function spared(e) {
+        if (!HARD || !e || S.bosses.includes(e)) return false;
+        if (e.spareT && S.t - e.spareT < 0.5) { e.gone = false; e.grabbed = false; e.stretch = 0; return true; }   // just hit: no double wipe
+        e.hp -= e.maxHp * HARD.abilities.damage; e.hit = 0.2;
+        if (e.hp > 0.01) { e.spareT = S.t; e.gone = false; e.grabbed = false; e.stretch = 0; return true; }
+        return false;
+      }
       function kill(e, quiet) {      // quiet = destroyed by the gauntlets (they play their own impact sound)
         S.st.kills++;
+        if (HARD && e.type === "death") deathBlast(e);
         S.combo++; S.comboT = 1.8;
         const mult = Math.min(4, 1 + Math.floor(S.combo / 5) * 0.5);
         const pts = Math.round(e.score * mult);
@@ -663,6 +1308,7 @@
         : { arrowup: "u", w: "u", arrowdown: "d", s: "d", arrowleft: "l", a: "l", arrowright: "r", d: "r" };
       const onKey = (e) => {
         const k = e.key.toLowerCase(), on = e.type === "keydown";
+        if (S && S.opp && (k === "1" || k === "2" || k === "3" || k === "z")) { if (on && !e.repeat) sealed(); return; }   // OPPRESSION
         if (KEYMAP[k]) keys[KEYMAP[k]] = on;
         if (k === "shift") keys.boost = on;
         if (HV && on && !e.repeat) { if (k === "1") activateCharm(); if (k === "2") startRods(); if (k === "3") startFreedom(); }
@@ -691,6 +1337,11 @@
         // camera shake: smooth random wobble whose size depends on "trauma" (built up by hits and explosions)
         cam.trauma = Math.max(0, cam.trauma - realDt * CAMERA.recover);
         cam.extra = HV && S.hv.frT >= 0 ? CAMERA.freedomIntensity - 1 : Math.max(0, (cam.extra || 0) - realDt * 2);   // FREEDOM: everything shakes harder
+        if (S.gq > 0) {                                      // the gauntlets shattering
+          S.gq = Math.max(0, S.gq - realDt / CAMERA.shatterTime);
+          cam.extra = Math.max(cam.extra, (CAMERA.shatterIntensity - 1) * Math.min(1, S.gq * 1.5)); cam.trauma = Math.max(cam.trauma, Math.sqrt(S.gq));
+        }
+        if (S.rip) { cam.extra = Math.max(cam.extra, 1.2 * (S.rip.shake || 0)); cam.trauma = Math.max(cam.trauma, 0.5 * (S.rip.shake || 0)); }
         if (CHN && S.ch.quake > 0) {                         // CHAIN RAPTURE explosion
           S.ch.quake = Math.max(0, S.ch.quake - realDt / CAMERA.chainBlastTime);
           cam.extra = Math.max(cam.extra, (CAMERA.chainBlastIntensity - 1) * Math.min(1, S.ch.quake * 1.6));
@@ -734,7 +1385,7 @@
 
         // ---- moving the ship (smooth acceleration, BOOST = faster) ----
         const asCrack = CHN && S.ch.on;                    // CHAIN RAPTURE: the ship is a crack in space, not flying
-        if (!p.dead && !asCrack) {
+        if (!p.dead && !asCrack && !(S.bar && S.bar.caught)) {
           let tx = 0, ty = 0;
           const mx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0), my = (keys.d ? 1 : 0) - (keys.u ? 1 : 0);
           // phone joystick: screen directions turned to match the playfield
@@ -766,6 +1417,7 @@
         cam.tilt += (-p.bank * CAMERA.tilt - cam.tilt) * cf;
         cam.pitch += (clamp(-p.vy / topSpeed(), -1, 1) * CAMERA.pitch - cam.pitch) * cf;
 
+        if (S.rip) { updateRip(realDt); return; }            // TIME RIP: the game is frozen until it's over
         if (S.t === 0) { S.stateT -= dt; if (S.stateT <= 0) { S.t = 0.001; nextWave(); } return; }
         S.t += dt;
         p.inv = Math.max(0, p.inv - dt); p.flash = Math.max(0, p.flash - dt);
@@ -795,6 +1447,7 @@
         for (const e of S.enemies) {
           e.t += dt; e.hit = Math.max(0, e.hit - dt);
           if (e.grabbed) continue;                          // held by a robotic hand
+          if (e.hard) { hardMove(e, dt); if (CHN && (e.kvx || e.kvy || e.rotV)) knock(e, dt); continue; }
           if (e.type === "drifter") e.y += e.vy * dt;
           else if (e.type === "weaver") { e.y += 105 * waveSpd() * dt; e.x = e.bx + Math.sin(e.t * e.fq) * e.amp; }
           else if (e.type === "jet") {
@@ -834,6 +1487,9 @@
         // bosses
         for (const B of S.bosses) {
           B.t += dt; B.hit = Math.max(0, B.hit - dt);
+          // FINAL BARRAGE: Mega Vinendder can't be hurt until it's over (so it always runs its full time)
+          B.immune = !!(S.bar && S.bar.B === B && S.bar.phase !== "end");
+          if (B.immune) { if (B.dying) B.dying = 0; B.hp = Math.max(B.hp, S.bar.hp || 1); }
           if (B.dying) {
             B.dying += realDt; B.y += 30 * dt;
             if (Math.random() < 0.5) { boom(B.x + rnd(-70, 70), B.y + rnd(-60, 60), [B.color, "#ffd23f", "#fff", "#ff8a1f"], 12, 260); if (Math.random() < 0.25) SFX.boom(); shake(0.08); }
@@ -849,7 +1505,10 @@
             continue;
           }
           if (B.y < B.ty) { B.y += 110 * dt; continue; }
-          B.x = B.homeX + Math.sin(B.t * 0.7) * B.amp;
+          if (S.bar && S.bar.B === B) {                     // FINAL BARRAGE: he slides after you, the lane hanging from him
+            B.x = clamp(B.x + clamp(S.p.x - B.x, -HBX.vinendder.follow * dt, HBX.vinendder.follow * dt), X(70), X(W - 70));
+            B.homeX = B.x - Math.sin(B.t * 0.7) * B.amp;
+          } else B.x = B.homeX + Math.sin(B.t * 0.7) * B.amp;
           B.phaseT += dt; if (B.phaseT > 4.5) { B.phaseT = 0; B.phase = (B.phase + 1) % 4; }
           let mine = 0; for (const e of S.enemies) if (e.boss === B) mine++;
           if (mine < B.escortMax) { B.escortT += dt; if (B.escortT > WAVES.escortRespawn) { B.escortT = 0; addEscort(B, rnd(0, Math.PI * 2)); } }
@@ -862,7 +1521,9 @@
             else { [-B.r * 0.9, B.r * 0.9].forEach((ox) => ebullet(B.x + ox, B.y + 40, rnd(-40, 40), sp * 1.2, "#2bd96b")); B.fire = 0.24; }
             if (S.bosses.length > 1) B.fire *= 1.5;
           }
+          if (HARD) bossPower(B, dt);
         }
+        if (HARD) updateBossFx(dt);
         if (S.bosses.some((B) => B.gone)) {
           prune(S.bosses, (B) => !B.gone);
           if (!S.bosses.length) { S.slow = 1; banner(S.wave % WAVES.allBossesEvery === 0 ? "LEGENDARY!" : "BOSS DEFEATED", "WAVE " + S.wave, "#2bd96b", 2.4); }
@@ -885,6 +1546,7 @@
           if (b.gone) continue;
           for (const B of S.bosses) {
             if (B.dying || B.y < 60 || d2(b, B) > (B.r + 4) ** 2) continue;
+            if (B.immune) { b.gone = true; boom(b.x, b.y, ["#ff3b3b", "#14141c", "#fff"], 2, 140, [2, 4]); break; }   // bounces off
             b.gone = true; B.hp -= b.dmg; B.hit = 0.06; boom(b.x, b.y, ["#fff", "#ffd23f"], 2, 120, [2, 4]);
             if (S.hitSnd <= 0) { SFX.hit(); S.hitSnd = 0.06; }
             if (B.hp <= 0) { B.dying = 0.001; SFX.big(); shake(0.6); if (S.bosses.filter((x) => !x.dying).length === 0) S.eb = []; }
@@ -899,13 +1561,14 @@
           for (const b of S.eb) {
             const dd = d2(b, p);
             if (shieldR && dd < shieldR * shieldR) { b.gone = true; boom(b.x, b.y, C_SHIELD, 3, 100, SMALL); }
-            else if (dd < 10 * 10) { b.gone = true; hurt(b.x); }
+            else if (dd < (10 + (b.r || 0)) ** 2) { b.gone = true; hurt(b.x, b.dmg || (HARD ? HARD.damage : 1)); }
           }
           for (const e of S.enemies) {
             if (e.grabbed || (CHN && S.ch.on)) continue;   // CHAIN RAPTURE: the ship passes through (the chain does the damage)
             if (d2(e, p) < (e.r + 14) ** 2) {
               if (S.tmp.shield > 0) { e.gone = true; kill(e); }
-              else if (p.inv <= 0) { hurt(e.x); e.hp -= 3; if (e.hp <= 0) { e.gone = true; kill(e); } }
+              else if (HARD && e.type === "death") { e.gone = true; deathBlast(e); }      // it reached you: boom (no points)
+              else if (p.inv <= 0) { hurt(e.x, HARD ? HARD.damage : 1); e.hp -= 3; if (e.hp <= 0) { e.gone = true; kill(e); } }
             }
           }
           for (const B of S.bosses) if (!B.dying && d2(B, p) < (B.r + 14) ** 2) hurt(B.x);
@@ -945,9 +1608,77 @@
       }
       const heading = (a, fallback) => (Math.hypot(a.vx, a.vy) > 140 ? Math.atan2(a.vy, a.vx) : fallback);
 
+      // HARD: the gauntlets have health (S.ab.eq: 1 = full). Destroyed = the ability ends + extra cooldown.
+      const EQ = HARD ? HARD.abilities : null;
+      function armDamage(n) {
+        const A = S.ab;
+        if (!EQ || !AB || A.on <= 0) return;
+        A.eq = Math.max(0, (A.eq ?? 1) - n / EQ.gauntletHp);
+        if (A.eq <= 0) gauntletsDestroyed();
+      }
+      function gauntletsDestroyed() {
+        const A = S.ab;
+        A.eq = 0;
+        A.arms.forEach((a) => { if (a.mode !== "hidden") shatterArm(a); });
+        banner("GAUNTLETS DESTROYED", "+" + EQ.destroyed + "s COOLDOWN", "#ff3b3b", 2.2);
+        SFX.big(); setTimeout(() => SFX.boom(), 90); haptic("boss");
+        S.gq = 1; S.slow = Math.max(S.slow, 0.45); S.flash = 0.35; S.flashC = "#ffffff";   // the quake + a beat of slow motion
+        endAbility(); A.cd += EQ.destroyed; A.cdMax = A.cd;
+        A.arms.forEach((a) => { a.mode = "hidden"; a.held = null; a.tgt = null; });     // gone — they don't fly home
+      }
+      // a gauntlet breaks into real pieces of its armour: each shard is cut from the gauntlet's own picture
+      function shatterArm(a) {
+        const A = S.ab, G = gauntletImages(a.striking ? "attack" : "defence"), sz = AB.size, cols = 4, rows = 3;
+        const cw = GB.w / cols, ch = GB.h / rows, pt = [];
+        for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++)
+          pt.push({ x: GB.x + c * cw + (c > 0 && c < cols ? rnd(-cw * 0.3, cw * 0.3) : 0), y: GB.y + r * ch + (r > 0 && r < rows ? rnd(-ch * 0.3, ch * 0.3) : 0) });
+        const P = (r, c) => pt[r * (cols + 1) + c], ca = Math.cos(a.ang), sa = Math.sin(a.ang);
+        A.shards = A.shards || [];
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const tris = Math.random() < 0.5 ? [[P(r, c), P(r, c + 1), P(r + 1, c + 1)], [P(r, c), P(r + 1, c + 1), P(r + 1, c)]] : [[P(r, c), P(r, c + 1), P(r + 1, c)], [P(r, c + 1), P(r + 1, c + 1), P(r + 1, c)]];
+          for (const poly of tris) {
+            const cx = (poly[0].x + poly[1].x + poly[2].x) / 3, cy = (poly[0].y + poly[1].y + poly[2].y) / 3;
+            const wx = a.x + (cx * ca - cy * sa) * sz, wy = a.y + (cx * sa + cy * ca) * sz;
+            const out = Math.atan2(wy - a.y, wx - a.x) + rnd(-0.4, 0.4), v = rnd(220, 560);
+            A.shards.push({ x: wx, y: wy, vx: Math.cos(out) * v + a.vx * 0.3, vy: Math.sin(out) * v + a.vy * 0.3, rot: a.ang, vr: rnd(-11, 11), poly, cx, cy, img: G.body, life: rnd(1.1, 1.8), hot: rnd(0.5, 1) });
+          }
+        }
+        sparks(a.x, a.y, LOW ? 20 : 46, 520); boom(a.x, a.y, ["#ffffff", "#ff8a1f", "#ff3b3b", "#4b5490", "#1b2142"], LOW ? 16 : 34, 420, BIG);
+        ring(a.x, a.y, 130, "#ffffff", 0.35); ring(a.x, a.y, 200, "#ff3b3b", 0.55);
+      }
+      function updateShards(dt) {
+        const L = S.ab.shards; if (!L || !L.length) return;
+        for (const q of L) {
+          q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= Math.pow(0.3, dt); q.vy *= Math.pow(0.3, dt); q.vy += 80 * dt; q.rot += q.vr * dt; q.vr *= Math.pow(0.6, dt);
+          q.life -= dt; q.hot = Math.max(0, q.hot - dt * 0.9);
+          if (!LOW && Math.random() < 0.25) addPart(q.x, q.y, rnd(-20, 20), rnd(-30, 10), 0.4, 0.4, pick(["#8d96c9", "#4b5490", "#ff8a1f"]), 2);   // smoking
+        }
+        prune(L, (q) => q.life > 0);
+      }
+      function drawShards() {
+        const L = S.ab.shards; if (!L || !L.length) return;
+        const sz = AB.size;
+        ctx.imageSmoothingEnabled = true;
+        for (const q of L) {
+          ctx.globalAlpha = Math.min(1, q.life / 0.45);
+          ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot); ctx.scale(sz, sz); ctx.translate(-q.cx, -q.cy);
+          ctx.beginPath(); ctx.moveTo(q.poly[0].x, q.poly[0].y); ctx.lineTo(q.poly[1].x, q.poly[1].y); ctx.lineTo(q.poly[2].x, q.poly[2].y); ctx.closePath();
+          ctx.save(); ctx.clip(); ctx.drawImage(q.img, GB.x, GB.y, GB.w, GB.h); ctx.restore();
+          ctx.strokeStyle = `rgba(255,${Math.round(110 + 120 * q.hot)},40,${0.35 + 0.6 * q.hot})`; ctx.lineWidth = 1.6 / sz; ctx.stroke();   // red-hot edges
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false;
+      }
+      let sealedT = 0;
+      function sealed() {                                  // OPPRESSION (Mega Ganesh, HARD): your powers don't answer
+        if (performance.now() - sealedT < 700) return; sealedT = performance.now();
+        say("POWERS SEALED", clamp(S.p.x - 80, 10, W - 220), S.p.y - 90, "#ff3b3b", 10); SFX.hurt();
+      }
       function activateAbility() {
         const A = S.ab, p = S.p;
         if (!AB || A.on > 0 || A.cd > 0 || p.dead || S.state === "choose" || S.t === 0 || paused) return;
+        if (S.opp) return sealed();
+        if (EQ && (A.eq ?? 1) < EQ.minToUse) { say("REPAIRING " + Math.round((A.eq ?? 0) * 100) + "%", clamp(p.x - 70, 10, W - 200), p.y - 90, "#ff8a1f", 9); return; }
         A.on = AB.duration; A.used2 = false; A.missiles = 0;
         const pp = portalPos();
         A.arms.forEach((a) => Object.assign(a, newArm(a.side), { x: pp.x + a.side * 20, y: pp.y, vx: a.side * 620, vy: 260, ang: Math.PI / 2, mode: "idle" }));
@@ -970,25 +1701,42 @@
         if (A.launchT > 0 && api.stopSound) api.stopSound("launch");
         if (A.tearing && A.tearing.tgt) { A.tearing.tgt.grabbed = false; A.tearing.tgt.stretch = 0; }
         A.tearing = null;
-        A.on = 0; A.cd = AB.cooldown; A.missiles = 0; A.launchT = 0;
+        A.on = 0; A.cd = AB.cooldown; A.cdMax = A.cd; A.missiles = 0; A.launchT = 0;
+        if (EQ && (A.eq ?? 1) > 0) A.eq = Math.min(A.eq ?? 1, EQ.comeBack);   // used, not destroyed: back at 75% at most
         A.arms.forEach((a) => { if (a.held) release(a, true); a.tgt = null; a.mode = "return"; });
         SFX.pause();
       }
 
       // ---- ATTACK (Z / phone ATTACK): one gauntlet leaves the guard, makes one attack, then comes back ----
       const armFree = (o) => (o.mode === "idle" || o.mode === "recover") && !o.held;
+      // ATTACK combo: the physics moves (momentum, swings, glides), always in this order. A press while the fist it needs
+      // is still busy waits and goes the moment that fist is free.
+      const COMBO_MOVES = ["sweep", "bat", "slam", "clap"], COMBO_BOSS = ["grab", "grab", "slam", "clap"];
+      const COMBO_ARM = [0, 1, 0, -1];                                 // left, right, left, both
       function strike() {
         const A = S.ab;
         if (!AB || A.on <= 0 || A.missiles > 0 || A.tearing || paused) return;
-        let a = A.arms[A.nextArm % 2];
-        if (!armFree(a)) a = A.arms.find(armFree);
-        if (!a) return;                                   // both fists busy
-        const t = findTarget(a);
-        if (!t) { say("NO TARGET", clamp(S.p.x - 50, 10, W - 140), S.p.y - 90, "#8d96c9", 8); return; }
-        A.nextArm = A.arms.indexOf(a) + 1;
-        a.striking = true; A.stats.strikes++;
-        startAttack(a, t, true);
-        ring(a.x, a.y, 70, "#ff3b3b", 0.3); SFX.select(); haptic("pick");
+        if (A.comboCd > 0) return;                                    // resting after the clap
+        if (!comboHit()) A.buffer = S.t;                              // its fist is busy: go as soon as it's free
+      }
+      function comboHit() {
+        const A = S.ab, CB = AB.combo, p = S.p;
+        if (S.t - (A.comboAt ?? -99) > CB.window) A.combo = 0;      // too slow: start over
+        const n = (A.combo || 0) + 1, which = COMBO_ARM[n - 1];
+        const arms = which < 0 ? A.arms : [A.arms[which]];
+        if (!arms.every((a) => armFree(a) || (which < 0 && a.mode !== "hidden" && !a.held))) return false;
+        const keep = alive(A.lastTgt) && d2(A.lastTgt, p) < (AB.reach + 80) ** 2 ? A.lastTgt : null;
+        const tgt = keep || findTarget(arms[0]);
+        if (!tgt) { A.combo = 0; A.buffer = null; say("NO TARGET", clamp(p.x - 50, 10, W - 140), p.y - 90, "#8d96c9", 8); return true; }
+        const move = (isBoss(tgt) ? COMBO_BOSS : COMBO_MOVES)[n - 1];
+        arms.forEach((a) => { if (a.held) release(a, true); a.striking = true; });
+        if (which < 0) { A.finisherTgt = tgt; startAttack(A.arms[0], tgt, false, "clap"); }
+        else startAttack(arms[0], tgt, true, move);
+        A.combo = n === 4 ? 0 : n; A.comboAt = S.t; A.lastTgt = tgt; A.stats.strikes++; A.buffer = null;
+        if (n === 4) { A.comboCd = CB.rest; say("FINISHER!", clamp(tgt.x - 50, 10, W - 140), tgt.y - 60, "#ff3b3b", 12); SFX.warn(); }
+        else { say(move.toUpperCase() + "!", clamp(tgt.x - 30, 10, W - 120), tgt.y - 50, n === 3 ? "#ffd23f" : "#ff8a8a", 8); SFX.select(); }
+        ring(arms[0].x, arms[0].y, 70, "#ff3b3b", 0.3); haptic("pick");
+        return true;
       }
 
       // ---- TEAR: both fists grab one aircraft, pull it apart, throw the pieces ----
@@ -1010,6 +1758,7 @@
       }
       function ripApart(e) {
         const A = S.ab, T = AB.tear, n = T.pieces;
+        if (spared(e)) { boom(e.x, e.y, [e.color, "#ffffff", "#ff8a1f"], 18, 260, MID); armHit(1); kick(SHK.impact * 0.6); return; }
         const targets = [];
         S.enemies.forEach((o) => { if (o !== e && !o.gone && !o.grabbed) targets.push(o); });
         S.bosses.forEach((B) => { if (!B.dying && B.y > 40) targets.push(B); });
@@ -1048,17 +1797,18 @@
         return t;
       }
       const aimPoint = (t) => (isBoss(t) ? { x: t.x, y: t.y + t.r * 0.55 } : { x: t.x, y: t.y });
-      const armHit = (vol = 1) => { if (!(api.sound && api.sound("armHit", vol))) SFX.hit(); };
+      const armHit = (vol = 1) => { shake(CAMERA.gauntletHit * vol, rnd(-5, 5) * vol, rnd(-5, 5) * vol); if (!(api.sound && api.sound("armHit", vol))) SFX.hit(); };
       const fistNear = (a, t, extra) => { const f = fistPos(a), T = aimPoint(t), r = (t.r || 26) + extra; return (f.x - T.x) ** 2 + (f.y - T.y) ** 2 < r * r || d2(a, T) < (r + 12) ** 2; };
 
       // pick one of the attack moves (weights in ABILITIES.exMachina.attacks)
-      function startAttack(a, tgt, solo) {   // solo = a single ATTACK press: the other fist keeps guarding (no claps)
+      function startAttack(a, tgt, solo, force) {   // solo = a single ATTACK press (no claps); force = this exact move (the combo)
         const W8 = AB.attacks, boss = isBoss(tgt), partner = S.ab.arms.find((o) => o !== a);
         const partnerFree = !solo && partner && (partner.mode === "idle" || partner.mode === "recover") && !partner.held;
         const opts = boss ? { grab: W8.grab, slam: W8.slam, clap: partnerFree ? W8.clap * 2 : 0 }
                           : { grab: W8.grab, bat: W8.bat, slam: W8.slam, sweep: W8.sweep, clap: partnerFree && (tgt.maxHp || 0) > 4 ? W8.clap * 2 : partnerFree ? W8.clap * 0.5 : 0 };
         let r = Math.random() * Object.values(opts).reduce((x, y) => x + y, 0), move = "grab";
         for (const k in opts) { r -= opts[k]; if (r <= 0) { move = k; break; } }
+        if (force) move = force;
         a.tgt = tgt; a.move = move; a.u = 0; a.sx = a.x; a.sy = a.y;
         S.ab.moveLog = S.ab.moveLog || {}; S.ab.moveLog[move] = (S.ab.moveLog[move] || 0) + 1;
         if (move === "grab") {
@@ -1088,6 +1838,7 @@
       function release(a, tear) {
         const e = a.held; a.held = null;
         if (!e) return;
+        if (spared(e)) { boom(e.x, e.y, ["#ffffff", "#b18cff"], 10, 200, SMALL); return; }
         e.gone = true;
         if (tear) tearApart(e);
         kill(e, true);
@@ -1174,7 +1925,7 @@
         a.recoil = Math.max(0, a.recoil - dt);
         a.grip += ((a.held || a.mode === "windup" || a.mode === "fling" || a.mode === "slamDrop" || a.mode === "clapGo" ? 1 : 0) - a.grip) * Math.min(1, dt * 12);
         const guard = { x: p.x + a.side * 118, y: p.y - 34 + Math.sin(S.t * 2.2 + a.side) * 12 };
-        if (a.mode === "hidden") return;
+        if (a.mode === "hidden" || a.mode === "block") return;          // (block: placed by the FINAL BARRAGE code)
         const lost = () => { a.mode = "idle"; a.tgt = null; };
         const fast = (gx, gy, k = 2.2, c = 0.6, m = 1.9) => drive(a, gx, gy, dt, PHY.stiffness * k, PHY.damping * c, PHY.maxThrust * m);
 
@@ -1315,7 +2066,7 @@
           if (fistNear(a, a.tgt, 20)) {
             const t = a.tgt;
             shockwave(T.x, T.y, AB.slamBlast, AB.throwDamage * (1 + S.wave * 0.04), "SLAM!");
-            if (!isBoss(t) && !t.gone) { t.gone = true; tearApart(t); kill(t, true); }
+            if (!isBoss(t) && !t.gone && !spared(t)) { t.gone = true; tearApart(t); kill(t, true); }
             a.vy = -Math.abs(a.vy) * 0.5; a.av += rnd(-8, 8); a.mode = "recover"; a.t = 0.45;
           } else { a.t -= dt; if (a.t <= 0) { a.mode = "recover"; a.t = 0.3; } }
 
@@ -1352,8 +2103,13 @@
           turn(a, heading(a, a.side > 0 ? Math.PI : 0), dt, PHY.turnStiffness * 1.5);
           if (!a.tgt.clapDone && fistNear(a, a.tgt, 26)) {
             const t = a.tgt; t.clapDone = true;
-            shockwave(T.x, T.y, AB.clapBlast, AB.throwDamage * 2 * (1 + S.wave * 0.04), "CLAP!");
-            if (!isBoss(t) && !t.gone) { t.gone = true; tearApart(t); kill(t, true); }
+            const fin = S.ab.finisherTgt === t;
+            if (fin) {                                     // the combo finisher: both fists slam it, the ground shakes
+              S.ab.finisherTgt = null;
+              shockwave(T.x, T.y, AB.clapBlast * AB.combo.blast, AB.throwDamage * 2 * AB.combo.damage * (1 + S.wave * 0.04), "SLAM!");
+              ring(T.x, T.y, AB.clapBlast * AB.combo.blast * 1.6, "#ff3b3b", 0.6); S.flash = 0.18; S.flashC = "#ff3b3b"; shake(0.8); SFX.big();
+            } else shockwave(T.x, T.y, AB.clapBlast, AB.throwDamage * 2 * (1 + S.wave * 0.04), "CLAP!");
+            if (!isBoss(t) && !t.gone && !spared(t)) { t.gone = true; tearApart(t); kill(t, true); }
             S.ab.arms.forEach((o) => { if (o.tgt === t) { o.vx = -o.vx * 0.6; o.vy = -o.vy * 0.6 + rnd(-80, 80); o.av += rnd(-10, 10); o.mode = "recover"; o.t = 0.5; o.tgt = null; } });
             setTimeout(() => { t.clapDone = false; t.clapping = false; }, 600);
           } else { a.t -= dt; if (a.t <= 0) { a.mode = "recover"; a.t = 0.3; } }
@@ -1379,7 +2135,7 @@
           const f = fistPos(a), mult = a.mode === "sweep" ? 2.2 : 1;
           for (const e of S.enemies) {
             if (e.gone || e.grabbed || e === a.tgt || (f.x - e.x) ** 2 + (f.y - e.y) ** 2 > (e.r + 26) ** 2) continue;
-            e.hp -= (speed / 110) * mult; e.hit = 0.1;
+            e.hp -= (speed / 110) * mult * (HARD ? HARD.abilities.damage : 1); e.hit = 0.1;
             kick(SHK.ram, a.vx * 0.008, a.vy * 0.008); armHit(0.7);
             if (e.hp <= 0) {
               // a sweep knocks survivors' wreckage flying into others; otherwise it rips apart
@@ -1400,14 +2156,22 @@
         const A = S.ab, p = S.p;
         if (!AB) return;
         if (A.on <= 0 && A.cd > 0) A.cd = Math.max(0, A.cd - dt);
+        if (EQ && A.on <= 0 && A.cd <= 0 && (A.eq ?? 1) < 1) A.eq = Math.min(1, (A.eq ?? 1) + EQ.regen * dt);   // repairs while off
         if (A.tearCd > 0) A.tearCd = Math.max(0, A.tearCd - dt);
+        if (A.comboCd > 0) A.comboCd = Math.max(0, A.comboCd - dt);
+        updateShards(dt);
+        if (A.buffer != null && A.on > 0 && A.comboCd <= 0) { if (S.t - A.buffer > 1.2) A.buffer = null; else comboHit(); }   // a waiting press
         A.open += ((A.on > 0 || A.arms.some((a) => a.mode === "return") ? 1 : 0) - A.open) * Math.min(1, dt * 5);
         A.padT -= dt;
         if (A.padT <= 0 && api.button) {
           A.padT = 0.2;
-          api.button("1", A.on > 0 ? { text: Math.ceil(A.on) + "s", cls: "active" } : A.cd > 0 ? { text: Math.ceil(A.cd) + "s", cls: "cooldown" } : { text: "READY", cls: "ready" });
+          api.button("1", S.opp ? { text: "SEALED", cls: "cooldown" } : A.on > 0 ? { text: Math.ceil(A.on) + "s" + (EQ ? " " + Math.round((A.eq ?? 1) * 100) + "%" : ""), cls: "active" } : A.cd > 0 ? { text: Math.ceil(A.cd) + "s", cls: "cooldown" }
+            : EQ && (A.eq ?? 1) < 1 ? { text: "FIX " + Math.round((A.eq ?? 1) * 100) + "%", cls: (A.eq ?? 1) >= EQ.minToUse ? "ready" : "cooldown" } : { text: "READY", cls: "ready" });
           if (AB.tear) api.button("3", A.on <= 0 ? { text: "", cls: "cooldown" } : A.tearing ? { text: "RIP!", cls: "active" } : A.tearCd > 0 ? { text: Math.ceil(A.tearCd) + "s", cls: "cooldown" } : { text: "READY", cls: "glow" });
-          if (AB.defence) api.button("z", A.on <= 0 ? { text: "", cls: "cooldown" } : A.arms.some(armFree) ? { text: "PUNCH", cls: "glow" } : { text: "BUSY", cls: "active" });
+          if (AB.defence) {
+            const next = S.t - (A.comboAt ?? -99) <= AB.combo.window ? (A.combo || 0) : 0;
+            api.button("z", A.on <= 0 ? { text: "", cls: "cooldown" } : A.comboCd > 0 ? { text: "REST", cls: "cooldown" } : { text: COMBO_MOVES[next].toUpperCase(), cls: next === 3 ? "glow" : "ready" });
+          }
           api.button("2", A.on > 0 && !A.used2 ? { text: "FIRE!", cls: "glow" } : A.launchT > 0 ? { text: "LAUNCH", cls: "glow" } : A.missiles > 0 ? { text: A.missiles, cls: "active" } : { text: "", cls: "cooldown" });
         }
         // thrown enemies: real momentum, tumbling spin, a gentle curve toward their target
@@ -1444,7 +2208,7 @@
           r.vx = Math.cos(ang) * r.sp; r.vy = Math.sin(ang) * r.sp; r.x += r.vx * dt; r.y += r.vy * dt;
           if (Math.random() < 0.9) addPart(r.x, r.y, rnd(-20, 20), rnd(-20, 20), 0.35, 0.35, pick(C_SMOKE), 3);
           const t = r.tgt;
-          if (t && d2(t, r) < ((t.r || 26) + 8) ** 2) { r.gone = true; blast(r.x, r.y, AB.barrage.blast, AB.barrage.damage * (1 + S.wave * 0.03), ["#ff3b3b", "#ffd23f", "#ffffff"]); if (!(api.sound && api.sound("missileHit")) && Math.random() < 0.35) SFX.boom(); }
+          if (t && d2(t, r) < ((t.r || 26) + 8) ** 2) { r.gone = true; blast(r.x, r.y, AB.barrage.blast, AB.barrage.damage * (1 + S.wave * 0.03), ["#ff3b3b", "#ffd23f", "#ffffff"]); shake(0.12, rnd(-6, 6), rnd(-6, 6)); if (!(api.sound && api.sound("missileHit")) && Math.random() < 0.35) SFX.boom(); }
           if (r.life <= 0 || r.x < -80 || r.x > W + 80 || r.y < -120 || r.y > H + 80) r.gone = true;
         });
         prune(A.rockets, (r) => !r.gone);
@@ -1458,11 +2222,12 @@
             // shield: bullets near you or near a gauntlet get swatted
             for (const b of S.eb) {
               const def = A.stance === "defence", sr = def ? AB.defence.shieldRadius : AB.shieldRadius, br = def ? AB.defence.blockRadius : 70;
-              if (d2(b, p) < sr * sr || A.arms.some((a) => a.mode !== "hidden" && d2(b, a) < br * br)) { b.gone = true; boom(b.x, b.y, def ? C_BLOCK_DEF : C_BLOCK_ATK, 3, 110, SMALL); }
+              if (d2(b, p) < sr * sr || A.arms.some((a) => a.mode !== "hidden" && d2(b, a) < br * br)) { b.gone = true; boom(b.x, b.y, def ? C_BLOCK_DEF : C_BLOCK_ATK, 3, 110, SMALL); armDamage(b.r ? 2 : 0.5); }
             }
             for (const e of S.enemies) if (!e.gone && !e.grabbed && d2(e, p) < 105 * 105) {   // too close to you: swatted away into another enemy, or ripped apart
               const o = Math.random() < AB.smackChance ? nearestOther(e.x, e.y, e) : null;
               if (o) { const dir = Math.atan2(o.y - e.y, o.x - e.x); launchEnemy(e, Math.cos(dir) * AB.throwSpeed, Math.sin(dir) * AB.throwSpeed, rnd(-18, 18), o, "SWATTED!"); armHit(0.8); kick(SHK.throw * 0.7); }
+              else if (spared(e)) { const a0 = Math.atan2(e.y - p.y, e.x - p.x); e.x = p.x + Math.cos(a0) * 130; e.y = p.y + Math.sin(a0) * 130; armDamage(2); }   // HARD: knocked back, hurt
               else { e.gone = true; tearApart(e); kill(e, true); }
             }
             if (A.missiles > 0) {
@@ -1563,7 +2328,7 @@
         ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.ang); ctx.scale(AB.size, AB.size);
         ctx.imageSmoothingEnabled = true;                // smooth scaling for the ready-made gauntlet image
         const G = gauntletImages(st);
-        ctx.drawImage(G.aura, -80, -80, 160, 160);
+        if (!LOW) ctx.drawImage(G.aura, -80, -80, 160, 160);            // LOW GFX: no glow
         // thruster flames
         const fl = (0.55 + a.thrust * 0.9) * (0.8 + Math.random() * 0.4);
         for (const ny of [-11, 11]) {
@@ -1591,6 +2356,7 @@
       function drawArms() {
         if (!AB) return;
         S.ab.arms.forEach((a) => { if (a.mode !== "hidden") drawGauntlet(a); });
+        drawShards();
       }
       function drawAbilityFx() {
         const A = S.ab;
@@ -1623,18 +2389,27 @@
           ctx.restore();
         });
       }
+      // HARD: equipment health as its own row in the ability panel (label, bar, %)
+      function equipBar(label, v, x, y) {
+        const c = v < 0.3 ? "#ff3b3b" : v < 0.6 ? "#ffd23f" : "#2bd96b";
+        txt(label, x + 8, y, "#8d96c9", 7);
+        ctx.fillStyle = "#262d66"; ctx.fillRect(x + 66, y - 7, 110, 6);
+        ctx.fillStyle = c; ctx.fillRect(x + 66, y - 7, 110 * clamp(v, 0, 1), 6);
+        txt(Math.round(v * 100) + "%", x + 218, y, c, 7, "right");
+      }
       function drawAbilityHud(by) {
         if (api.isTouch) return;                // phones show all of this on the buttons instead
         const A = S.ab;
         if (!AB) return;
-        const x = SW - 236, y = by - 62;
-        ctx.fillStyle = "#060920"; ctx.fillRect(x, y, 226, 56);
-        ctx.strokeStyle = A.on > 0 ? "#5b7cff" : A.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54);
+        const extra = EQ ? 16 : 0, x = SW - 236, y = by - 62 - extra;           // HARD: one more row for the ARMOUR bar
+        ctx.fillStyle = "#060920"; ctx.fillRect(x, y, 226, 56 + extra);
+        ctx.strokeStyle = A.on > 0 ? "#5b7cff" : A.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54 + extra);
+        if (EQ) equipBar("ARMOUR", A.eq ?? 1, x, y + 62);
         if (AB.defence) txt("Z ATTACK", x + 8, y + 48, A.on > 0 && A.arms.some(armFree) ? "#ff3b3b" : "#4b5490", 7);
         if (AB.tear) txt((api.isTouch ? "" : "3 ") + "TEAR " + (A.tearing ? "!" : A.tearCd > 0 ? Math.ceil(A.tearCd) + "s" : A.on > 0 ? "READY" : ""), x + 136, y + 48, A.on > 0 && A.tearCd <= 0 ? "#ffd23f" : "#4b5490", 7);
         const ready = A.on <= 0 && A.cd <= 0;
         txt((api.isTouch ? "" : "1 ") + AB.name, x + 8, y + 15, ready ? (Math.floor(performance.now() / 400) % 2 ? "#ffffff" : "#b18cff") : A.on > 0 ? "#b18cff" : "#8d96c9", 8);
-        const frac = A.on > 0 ? A.on / AB.duration : A.cd > 0 ? 1 - A.cd / AB.cooldown : 1;
+        const frac = clamp(A.on > 0 ? A.on / AB.duration : A.cd > 0 ? 1 - A.cd / Math.max(A.cdMax || 0, A.cd, AB.cooldown) : 1, 0, 1);
         ctx.fillStyle = "#262d66"; ctx.fillRect(x + 8, y + 22, 120, 8);
         ctx.fillStyle = A.on > 0 ? "#b18cff" : ready ? "#ffffff" : "#4b5490"; ctx.fillRect(x + 8, y + 22, 120 * frac, 8);
         if (AB.barrage) {
@@ -1675,7 +2450,7 @@
       function convert(e) {                     // an enemy aircraft switches sides, for good
         const V = S.hv;
         e.gone = true;
-        const a = { x: e.x, y: e.y, vx: 0, vy: 0, type: e.type, sprite: e.sprite, color: e.color, r: e.r, fire: rnd(0.2, 0.6), t: rnd(0, 6), glow: 1, life: HC.allyTime, leaving: false };
+        const a = { x: e.x, y: e.y, vx: 0, vy: 0, type: e.sprite ? e.type : "jet", sprite: e.sprite, color: e.color, r: e.r, fire: rnd(0.2, 0.6), t: rnd(0, 6), glow: 1, life: HC.allyTime, leaving: false };
         V.allies.push(a);
         V.beams.push({ a, life: 0.45 });
         ring(e.x, e.y, 70, "#ffffff", 0.5); boom(e.x, e.y, C_HOLY, 16, 200, SMALL);
@@ -1770,7 +2545,7 @@
             if (e.gone || (e.x - tx) ** 2 + (e.y - ty) ** 2 > (e.r + 10) ** 2) continue;
             r.gone = true; e.gone = true; V.stats.direct++;
             V.bolts.push({ pts: jag(tx - 30 * ROD_DX, ty - 30 * ROD_DY, e.x, e.y), life: 0.15 });
-            kill(e); chainFrom(e);
+            if (spared(e)) chainFrom(e); else { kill(e); chainFrom(e); }
             if (S.hitSnd <= 0) { SFX.hit(); S.hitSnd = 0.05; }
             break;
           }
@@ -1790,12 +2565,17 @@
       function startFreedom() {
         const V = S.hv;
         if (!hvReady() || V.on <= 0 || V.frT >= 0 || V.usedFr) return;
+        if (S.opp) return sealed();
+        // HARD: the fleet has health (V.fleet: 1 = every plane); a damaged fleet sends fewer planes
+        const fl = EQ ? (V.fleet ?? 1) : 1;
+        if (EQ && fl < EQ.minToUse) { say("FLEET REPAIRING " + Math.round(fl * 100) + "%", clamp(S.p.x - 90, 10, W - 240), S.p.y - 90, "#ff8a1f", 9); return; }
+        const nb = Math.max(1, Math.round(HF.b2 * fl)), nf = Math.max(1, Math.round(HF.f22 * fl)), na = Math.max(1, Math.round(HF.a10 * fl));
         V.usedFr = true;
         V.frT = 0; V.noisy = 0;
-        const q = [], lanes = b2Lanes(HF.b2);       // B-2s first, then the Raptors, then the Warthogs
-        for (let i = 0; i < HF.b2; i++) q.push({ at: i * 0.08, kind: "b2", x: lanes[i] });
-        for (let i = 0; i < HF.f22; i++) q.push({ at: 0.6 + i * 0.06, kind: "f22", x: X(rnd(50, W - 50)) });
-        for (let i = 0; i < HF.a10; i++) q.push({ at: 1.6 + i * 0.09, kind: "a10", x: X(W * (0.12 + (0.76 * ((i * 7) % HF.a10)) / Math.max(1, HF.a10 - 1))) });
+        const q = [], lanes = b2Lanes(nb);       // B-2s first, then the Raptors, then the Warthogs
+        for (let i = 0; i < nb; i++) q.push({ at: i * 0.08, kind: "b2", x: lanes[i] });
+        for (let i = 0; i < nf; i++) q.push({ at: 0.6 + i * 0.06, kind: "f22", x: X(rnd(50, W - 50)) });
+        for (let i = 0; i < na; i++) q.push({ at: 1.6 + i * 0.09, kind: "a10", x: X(W * (0.12 + (0.76 * ((i * 7) % na)) / Math.max(1, na - 1))) });
         q.sort((a, b) => a.at - b.at);
         V.frQueue = q;
         if (!(api.sound && api.sound("freedom"))) SFX.start();
@@ -1837,6 +2617,15 @@
       }
       function planeDown(pl) {
         pl.gone = true; pl.drops = []; S.hv.stats.planesDown++;
+        if (EQ) {                                        // HARD: every plane lost costs cooldown and fleet health
+          const V = S.hv;
+          V.cdPen = (V.cdPen || 0) + EQ.planeLost;
+          V.fleet = Math.max(0, (V.fleet ?? 1) - 1 / (HF.b2 + HF.f22 + HF.a10));
+          if (V.fleet <= 0 && V.frT >= 0) {               // the whole fleet is gone: the strike ends
+            V.frQueue = []; V.cdPen += EQ.destroyed;
+            banner("FLEET DESTROYED", "+" + EQ.destroyed + "s COOLDOWN", "#ff3b3b", 2.2);
+          }
+        }
         if (pl.snd) pl.snd.stop(); if (pl.gun) pl.gun.stop(0.08);
         boom(pl.x, pl.y, ["#ffffff", "#ffd23f", "#ff8a1f", "#4b5490", "#9aa2b8"], 26, 300, MID); ring(pl.x, pl.y, pl.w * 0.7, "#ff8a1f", 0.5);
         say(pl.kind === "b2" ? "B-2 DOWN" : pl.kind === "f22" ? "F-22 DOWN" : "A-10 DOWN", pl.x - 40, pl.y, "#ff3b3b", 9);
@@ -1853,7 +2642,10 @@
         if (V.frT >= 0) {
           V.frT += dt;
           while (V.frQueue.length && V.frQueue[0].at <= V.frT && V.planes.length < HF.maxOnScreen) spawnPlane(V.frQueue.shift());
-          if (!V.frQueue.length && !V.planes.length && !V.bombs.length && !V.fmissiles.length) V.frT = -1;
+          if (!V.frQueue.length && !V.planes.length && !V.bombs.length && !V.fmissiles.length) {
+            V.frT = -1;
+            if (EQ && (V.fleet ?? 1) > 0) V.fleet = Math.min(V.fleet ?? 1, EQ.comeBack);   // used, not destroyed: 75% at most
+          }
         }
         for (const pl of V.planes) {
           pl.y += pl.vy * dt;
@@ -1918,7 +2710,7 @@
         const V = S.hv;
         if (V.on > 0) {
           V.on -= dt;
-          if (V.on <= 0) { V.on = 0; V.cd = HC.cooldown; SFX.pause(); }
+          if (V.on <= 0) { V.on = 0; V.cd = HC.cooldown + (V.cdPen || 0); V.cdMax = V.cd; V.cdPen = 0; SFX.pause(); }
           else {
             for (const e of S.enemies) {             // every incoming aircraft gets one roll
               if (e.gone || e.charmRoll || e.y < 10) continue;
@@ -1928,6 +2720,7 @@
             if (Math.random() < 0.5) { const a = rnd(0, Math.PI * 2); addPart(S.p.x + Math.cos(a) * HC.auraRadius, S.p.y + Math.sin(a) * HC.auraRadius, 0, -40, 0.5, 0.5, pick(C_HOLY), 2); }
           }
         } else if (V.cd > 0) V.cd = Math.max(0, V.cd - dt);
+        else if (EQ && (V.fleet ?? 1) < 1) V.fleet = Math.min(1, (V.fleet ?? 1) + EQ.regen * dt);   // the fleet repairs while off
         if (V.rodsCd > 0) V.rodsCd = Math.max(0, V.rodsCd - dt);
         updateAllies(dt); updateRods(dt); updateFreedom(dt);
         V.padT -= dt;
@@ -2048,12 +2841,13 @@
       }
       function drawHeavenHud(by) {
         if (api.isTouch || !HV) return;                  // phones show this on the buttons
-        const V = S.hv, x = SW - 236, y = by - 62, blink = Math.floor(performance.now() / 300) % 2;
-        ctx.fillStyle = "#060920"; ctx.fillRect(x, y, 226, 56);
-        ctx.strokeStyle = V.on > 0 ? "#fff3b0" : V.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54);
+        const extra = EQ ? 16 : 0, V = S.hv, x = SW - 236, y = by - 62 - extra, blink = Math.floor(performance.now() / 300) % 2;
+        ctx.fillStyle = "#060920"; ctx.fillRect(x, y, 226, 56 + extra);
+        ctx.strokeStyle = V.on > 0 ? "#fff3b0" : V.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54 + extra);
+        if (EQ) equipBar("FLEET", V.fleet ?? 1, x, y + 62);
         const ready = V.on <= 0 && V.cd <= 0;
         txt("1 " + HC.name, x + 8, y + 15, ready ? (blink ? "#ffffff" : "#ffd23f") : V.on > 0 ? "#fff3b0" : "#8d96c9", 7);
-        const frac = V.on > 0 ? V.on / HC.duration : V.cd > 0 ? 1 - V.cd / HC.cooldown : 1;
+        const frac = clamp(V.on > 0 ? V.on / HC.duration : V.cd > 0 ? 1 - V.cd / Math.max(V.cdMax || 0, V.cd, HC.cooldown) : 1, 0, 1);
         ctx.fillStyle = "#262d66"; ctx.fillRect(x + 8, y + 22, 120, 8);
         ctx.fillStyle = V.on > 0 ? "#fff3b0" : ready ? "#ffffff" : "#4b5490"; ctx.fillRect(x + 8, y + 22, 120 * frac, 8);
         txt("ALLIES " + V.allies.length + "/" + HC.maxAllies, x + 8, y + 48, V.allies.length ? "#ffe866" : "#4b5490", 7);
@@ -2309,12 +3103,16 @@
       }
 
       // ╔═══════ SPATIAL SHIFT (Varun, key 2): dive into the black hole and skip waves ═══════╗
-      const SHF = RP ? ABILITIES.spaceRapture.shift : null;
+      const SHF = RP ? ABS.spaceRapture.shift : null;
       const isBossWave = (w) => w % WAVES.allBossesEvery === 0 || w % WAVES.bossEvery === 0;
       // the most a wave can give: every enemy killed, the combo counting up from zero (as kill() does)
       function groupsMaxScore(groups) {
         let n = 0, pts = 0;
-        for (const g of groups) for (let i = 0; i < g.n; i++) { n++; pts += Math.round(ETYPE[g.type].score * Math.min(4, 1 + Math.floor(n / 5) * 0.5)); }
+        for (const g of groups) for (let i = 0; i < g.n; i++) {
+          n++;
+          const base = g.members ? Math.round(HT[g.members[i]].score * HARD.points) : ETYPE[g.type].score;
+          pts += Math.round(base * Math.min(4, 1 + Math.floor(n / 5) * 0.5));
+        }
         return pts;
       }
       // how many waves can be skipped right now (0 = can't), and why not
@@ -2322,16 +3120,18 @@
         const R = S.rp;
         if (!SHF || !R.on || R.shift || !R.burst || R.t < RP.minOn || R.collapseAt < Infinity || (CHN && S.ch.on) || paused || S.state === "choose") return { k: 0 };
         if (S.bosses.length) return { k: 0, why: "NOT WITH A BOSS HERE" };
+        if (HARD && HARD.abilities.shiftOnce && S.shiftUsed) return { k: 0, why: "ONCE PER GAME" };
         let k = 0; while (k < SHF.waves && !isBossWave(S.wave + k + 1)) k++;
         return k ? { k } : { k: 0, why: "BOSS WAVE NEXT" };
       }
       function startShift() {
         const R = S.rp, c = shiftCheck();
         if (!c.k) { if (c.why) say(c.why, clamp(S.p.x - 100, 10, W - 240), S.p.y - 60, "#ff4fd8", 10); return; }
+        S.shiftUsed = true;
         const N = S.wave, fight = S.state === "fight", credits = [];
         let owed = 0;
         for (let j = 1; j <= c.k; j++) {
-          let pts = groupsMaxScore(buildWave(N + j));
+          let pts = groupsMaxScore(makeWave(N + j));
           if (fight) { pts += WAVES.clearBonus * (N + j - 1); if (j === 1) pts += groupsMaxScore(S.queue); if ((N + j - 1) % WAVES.upgradeEvery === 0) owed++; }
           else { pts += WAVES.clearBonus * (N + j); if ((N + j) % WAVES.upgradeEvery === 0) owed++; }
           credits.push(pts);
@@ -2483,6 +3283,7 @@
         const p = S.p; p.rot = wrapAng(p.rot || 0); p.inv = Math.max(p.inv, RP.freezeTime + 1.2);
       }
       function shatter(e) {
+        if (spared(e)) { e.dieAt = 0; e.crk = 0; boom(e.x, e.y, C_RAPT, 8, 140, SMALL); return; }
         e.gone = true; S.rp.broken++;
         kill(e, true);
         boom(e.x, e.y, C_RAPT, 14, 180, SMALL);
@@ -2660,7 +3461,7 @@
           for (const e of S.enemies) e.dieAt = t + Math.hypot(e.x - ox, e.y - oy) / RP.endKillSpeed;
           for (const b of S.eb) if (Math.random() < 0.3) addPart(b.x, b.y, rnd(-80, 80), rnd(-80, 80), 0.4, 0.4, pick(C_RAPT), 2);
           S.eb.length = 0;
-          for (const B of S.bosses) if (!B.dying) { hitBoss(B, B.hp + 1); boom(B.x, B.y, C_RAPT, 40, 340, BIG); addShards(B.x, B.y, 10, 260); ring(B.x, B.y, B.r * 2.2, "#ffffff", 0.7); }   // bosses die too
+          for (const B of S.bosses) if (!B.dying) { hitBoss(B, HARD ? B.hp * HARD.abilities.damage : B.hp + 1); boom(B.x, B.y, C_RAPT, 40, 340, BIG); addShards(B.x, B.y, 10, 260); ring(B.x, B.y, B.r * 2.2, "#ffffff", 0.7); }   // bosses die too
           if (api.duck) api.duck(false);
         }
         if (R.resumed) {                           // things straighten up again
@@ -2798,7 +3599,7 @@
         ctx.strokeStyle = R.on ? "#d9c2ff" : R.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54);
         const ready = !R.on && R.cd <= 0, ending = R.on && R.collapseAt < Infinity;
         txt(R.on ? (R.shift ? "SHIFTING..." : ending ? "ENDING..." : "1 = END " + RP.name) : "1 " + RP.name, x + 8, y + 15, ready || (R.on && !ending) ? (blink ? "#ffffff" : "#d9c2ff") : "#8d96c9", 7);
-        const frac = R.on ? 0.75 + 0.25 * R.pulse : R.cd > 0 ? 1 - R.cd / RP.cooldown : 1;
+        const frac = clamp(R.on ? 0.75 + 0.25 * R.pulse : R.cd > 0 ? 1 - R.cd / Math.max(R.cd, RP.cooldown) : 1, 0, 1);
         ctx.fillStyle = "#262d66"; ctx.fillRect(x + 8, y + 22, 210, 8);
         ctx.fillStyle = R.on ? "#b18cff" : ready ? "#ffffff" : "#4b5490"; ctx.fillRect(x + 8, y + 22, 210 * frac, 8);
         const sc = shiftCheck();
@@ -2807,7 +3608,7 @@
       }
 
       // ╔═══════ CHAIN RAPTURE (Varun, key 3): the ship becomes a crack in space and jumps enemy to enemy ═══════╗
-      const CHN = RP ? ABILITIES.spaceRapture.chain : null;
+      const CHN = RP ? ABS.spaceRapture.chain : null;
       const C_CHAIN = ["#ffffff", "#ffe7a3", "#d9c2ff", "#b18cff"];
       // a jagged crack from a to b, with a few short forks
       function crackPath(a, b) {
@@ -3238,7 +4039,7 @@
       function drawShip() {
         const p = S.p;
         if (p.dead) return;
-        if (p.inv > 0 && Math.floor(p.inv * 14) % 2) return;
+        if (p.inv > 0 && Math.floor(p.inv * 14) % 2 && !(S.bar && S.bar.caught)) return;   // (no blinking while held by the barrage)
         const sc = p.sc ?? 1; if (sc < 0.02) return;        // shrinking into / growing out of the black hole (SPATIAL SHIFT)
         ctx.save(); ctx.translate(p.x, p.y); if (sc < 1) ctx.scale(sc, sc);
         ctx.rotate(p.bank * 0.18 + (p.rot || 0));
@@ -3268,6 +4069,7 @@
           const st = e.stretch; e.stretch = 0; drawEnemy(e); e.stretch = st; ctx.restore(); return;
         }
         const x = Math.floor(e.x), y = Math.floor(e.y);
+        if (e.hard) return drawHard(e, x, y);
         if (e.type === "jet" || e.type === "escort") {
           ctx.save(); ctx.translate(x, y);
           if (e.type === "jet") ctx.rotate(-Math.sign(e.vx || 1) * 0.35);
@@ -3287,7 +4089,50 @@
         if (e.type === "diver" && e.phase === 1) upright(x, y - 40, () => { ctx.fillStyle = "#ffd23f"; ctx.font = font(12); ctx.textAlign = "center"; ctx.fillText("!", 0, 4); });
         if (e.type === "gunner") { ctx.fillStyle = "#ff3b3b"; ctx.fillRect(x - 4, y + 26, 8, 10); }
       }
+      // HARD enemies: a face in a coloured ring, plus what each type is doing (aim lines while locking on)
+      const FLYBY_COLS = { k: "#f5f7ff", d: "#8d96c9", c: "#ffffff", r: "#33e1ff" };
+      function drawHard(e, x, y) {
+        const T = HT[e.type];
+        if (e.type === "flyby") {
+          ctx.save(); ctx.translate(x, y); ctx.rotate(e.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+          drawArt(ctx, JET, -22, -20, 4, FLYBY_COLS);
+          if (e.hit > 0) { ctx.globalAlpha = 0.6; ctx.fillStyle = "#fff"; ctx.fillRect(-22, -20, 44, 40); ctx.globalAlpha = 1; }
+          ctx.restore();
+        } else {
+          // aim line while locking on (rusher / gunner / cannoneer / shotgunner)
+          if (e.st === "lock" && e.aimX != null) {
+            const k = e.type === "cannoneer" ? e.stT / T.lock : e.type === "rusher" ? e.stT / (e.lockT || 1) : 1;
+            ctx.globalAlpha = 0.25 + 0.5 * k; ctx.strokeStyle = e.type === "rusher" ? "#2bd96b" : e.type === "shotgunner" ? "#ffd23f" : "#ff3b3b";
+            ctx.lineWidth = e.type === "cannoneer" ? 3 : 1.5; ctx.setLineDash([8, 6]);
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(e.aimX, e.aimY); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+          }
+          if (e.type === "rusher" && e.st === "charge") { ctx.globalAlpha = 0.35; ctx.fillStyle = T.color; ctx.beginPath(); ctx.arc(x - e.cvx * 0.05, y - e.cvy * 0.05, 26, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+          if (e.type === "cannoneer" && e.st === "lock") {                         // charging the cannon
+            const k = Math.min(1, e.stT / T.lock); ctx.globalAlpha = 0.35 + 0.4 * k; ctx.fillStyle = "#ff3b3b";
+            ctx.beginPath(); ctx.arc(x, y + 30, 5 + 12 * k, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+          }
+          ctx.fillStyle = e.type === "death" ? "#000" : "#0b1033"; ctx.beginPath(); ctx.arc(x, y, 29, 0, Math.PI * 2); ctx.fill();
+          upright(x, y, () => ctx.drawImage(e.sprite, -26, -26, 52, 52));
+          if (e.type === "death") { ctx.globalAlpha = 0.55; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+          const ringC = e.hit > 0 ? "#fff" : e.type === "death" ? (Math.floor(e.t * 6) % 2 ? "#ff3b3b" : "#3a0a10") : T.color;
+          ctx.strokeStyle = ringC; ctx.lineWidth = e.type === "cannoneer" || e.type === "shield" ? 6 : 4; ctx.beginPath(); ctx.arc(x, y, 28, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = T.color;
+          if (e.type === "gunner") ctx.fillRect(x - 4, y + 26, 8, 12);
+          else if (e.type === "cannoneer") ctx.fillRect(x - 8, y + 24, 16, 16);
+          else if (e.type === "shotgunner") { ctx.fillRect(x - 12, y + 26, 6, 10); ctx.fillRect(x - 3, y + 26, 6, 12); ctx.fillRect(x + 6, y + 26, 6, 10); }
+          else if (e.type === "shield") { ctx.fillRect(x - 30, y + 30, 60, 7); ctx.fillStyle = "#9fd8ff"; ctx.fillRect(x - 26, y + 31, 52, 2); }
+          else if (e.type === "rusher") { ctx.fillRect(x - 10, y + 30, 6, 6); ctx.fillRect(x + 4, y + 30, 6, 6); ctx.fillRect(x - 3, y + 36, 6, 6); }
+          if (e.hit > 0) { ctx.globalAlpha = 0.6; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+          if (e.st === "lock" && e.type !== "shield") upright(x, y - 42, () => { ctx.fillStyle = e.type === "rusher" ? "#2bd96b" : "#ff3b3b"; ctx.font = font(12); ctx.textAlign = "center"; ctx.fillText("!", 0, 4); });
+        }
+        if (e.hp < e.maxHp) { ctx.fillStyle = "#262d66"; ctx.fillRect(x - 24, y - 40, 48, 5); ctx.fillStyle = T.color === "#14141c" ? "#ff3b3b" : T.color; ctx.fillRect(x - 24, y - 40, 48 * (e.hp / e.maxHp), 5); }
+      }
       function drawBoss(B) {
+        if (B.immune) {                                    // FINAL BARRAGE: an unbreakable red shell
+          const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 70);
+          ctx.globalAlpha = 0.25 + 0.25 * pulse; ctx.strokeStyle = "#ff3b3b"; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.arc(B.x, B.y, B.r + 16 + pulse * 4, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        }
         if (B.rot) { ctx.save(); ctx.translate(B.x, B.y); ctx.rotate(B.rot); ctx.translate(-B.x, -B.y); const r = B.rot; B.rot = 0; drawBoss(B); B.rot = r; ctx.restore(); return; }
         const x = Math.floor(B.x), y = Math.floor(B.y), k = B.r / 78;
         ctx.fillStyle = B.color;
@@ -3406,6 +4251,7 @@
         S.items.forEach(drawItem);
         S.enemies.forEach(drawEnemy);
         S.bosses.forEach(drawBoss);
+        if (HARD) drawBossFx();
         drawPortal();
         drawArms();
         drawAbilityFx();
@@ -3416,9 +4262,18 @@
           else if (b.big) { ctx.fillStyle = "rgba(255,138,31,.35)"; ctx.fillRect(b.x - 5, b.y - 4, 10, 26); ctx.fillStyle = "#ff8a1f"; ctx.fillRect(b.x - 4, b.y - 10, 8, 20); ctx.fillStyle = "#ffd23f"; ctx.fillRect(b.x - 2, b.y - 8, 4, 16); }
           else { ctx.fillStyle = "rgba(51,225,255,.3)"; ctx.fillRect(b.x - 2, b.y + 6, 4, 14); ctx.fillStyle = "#33e1ff"; ctx.fillRect(b.x - 2, b.y - 9, 4, 18); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 1, b.y - 7, 2, 10); }
         });
-        S.eb.forEach((b) => { ctx.fillStyle = b.c; ctx.fillRect(b.x - 6, b.y - 6, 12, 12); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 3, b.y - 3, 6, 6); });
+        S.eb.forEach((b) => {
+          if (b.r) {                                   // HARD cannon ball
+            ctx.fillStyle = "#2a0509"; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#ff8a8a"; ctx.fillRect(b.x - b.r * 0.45, b.y - b.r * 0.45, b.r * 0.5, b.r * 0.5);
+            return;
+          }
+          ctx.fillStyle = b.c; ctx.fillRect(b.x - 6, b.y - 6, 12, 12); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 3, b.y - 3, 6, 6);
+        });
         if (RP && S.rp.on) drawRaptureHigh();
         if (CHN) drawChain();
+        if (S.rip) drawRip();
         drawShip();
         S.rings.forEach((r) => { ctx.globalAlpha = Math.max(0, r.life / r.total); ctx.strokeStyle = r.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke(); });
         drawParts();
@@ -3452,6 +4307,9 @@
       return {
         start() {
           reset(); running = true; paused = false;
+          // build the heavy pictures and load the voice clip NOW, not the moment an ability is first used (that hitched)
+          if (AB) { gauntletImages("attack"); gauntletImages("defence"); if (api.preloadVoice && AB.sound) api.preloadVoice(AB.sound); }
+          if (HARD) { getFist(); getGlow(); }
           addEventListener("keydown", onKey); addEventListener("keyup", onKey);
           cv.addEventListener("pointerdown", onDown); addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("pointercancel", onUp);
           last = performance.now(); raf = requestAnimationFrame(frame);
@@ -3480,8 +4338,12 @@
         // testing helper: jump straight to a wave (ARCADE.wave(n) in the browser console)
         progress: () => ({ score: S.score, wave: S.wave, stats: Object.assign({}, S.st) }),   // live score, checked by the server every 10 s (accounts.js)
         _wave(n) { S.wave = n - 1; S.enemies = []; S.queue = []; S.bosses = []; S.state = "break"; S.stateT = 0.01; S.t = S.t || 0.001; },
+        _boss(frac = 0.09, who) { S.bosses.forEach((B) => { if (!who || B.f.key === who) { if (frac <= 0) { B.hp = 0; B.dying = B.dying || 0.001; } else B.hp = Math.max(0.01, B.maxHp * frac); } }); },   // 0 = kill it   // testing: drop the bosses' health (optionally one: "ganesh"…)
         _clear() { S.queue = []; S.enemies = []; S.bosses = []; S.state = "fight"; S.t = S.t || 0.001; },
-        _debug() { return { paused, running, state: S.state, wave: S.wave, t: S.t, ab: { on: S.ab.on, cd: S.ab.cd, missiles: S.ab.missiles, stats: S.ab.stats, modes: S.ab.arms.map((a) => a.mode), moves: S.ab.moveLog, stance: S.ab.stance, tearCd: S.ab.tearCd },
+        _debug() { return { paused, running, state: S.state, wave: S.wave, t: S.t, mode: HARD ? "hard" : "normal",
+          bosses: S.bosses.map((B) => B.f.key + ":" + Math.round((B.hp / B.maxHp) * 100) + "%"), px: Math.round(S.p.x), py: Math.round(S.p.y), inv: +S.p.inv.toFixed(2), bx: S.bosses.map((B) => Math.round(B.x)), by: S.bosses.map((B) => Math.round(B.y)), barX: S.bar ? Math.round(S.bar.x) : null, bar: S.bar ? S.bar.phase + (S.bar.caught ? ":caught" : "") : null,
+          opp: !!S.opp, bombs: (S.hbombs || []).length, fists: (S.bfists || []).length, eq: S.ab ? S.ab.eq : null, fleet: S.hv ? S.hv.fleet : null, combo: S.ab ? S.ab.combo : null,
+          foes: S.enemies.reduce((m, e) => { const k = e.type + (e.st ? ":" + e.st : ""); m[k] = (m[k] || 0) + 1; return m; }, {}), queue: S.queue.map((g) => g.pack || g.type), ab: { on: S.ab.on, cd: S.ab.cd, missiles: S.ab.missiles, stats: S.ab.stats, modes: S.ab.arms.map((a) => a.mode), moves: S.ab.moveLog, stance: S.ab.stance, tearCd: S.ab.tearCd },
           ch: CHN ? { on: S.ch.on, quake: S.ch.quake || 0, trauma: +S.cam.trauma.toFixed(2), segs: (S.ch.segs || []).length, phase: S.ch.phase, hits: S.ch.hits, cd: S.ch.cd, slow: S.ch.slow, qte: S.ch.qte && { pos: S.ch.qte.pos, speed: S.ch.qte.speed, z0: S.ch.qte.z0, zw: S.ch.qte.zw, t: S.ch.qte.t, res: S.ch.qte.res } } : null,
           rp: RP ? { on: S.rp.on, t: S.rp.t, cd: S.rp.cd, frozen: S.rp.on && S.rp.scale === 0, R: S.rp.R, front: S.rp.front, hole: S.rp.hole, broken: S.rp.broken, beats: S.rp.beats, played: S.rp.played, enemies: S.enemies.length, queue: S.queue.length, score: S.score, wave: S.wave, shift: !!S.rp.shift, upgOwed: S.upgOwed, bossHp: S.bosses.map((B) => +(B.hp / B.maxHp).toFixed(3)), bossAt: S.bosses.map((B) => [Math.round(B.x), Math.round(B.y), Math.round(B.r), B.crk || 0]), at: [Math.round(S.rp.ox || 0), Math.round(S.rp.oy || 0)], enemyHp: S.enemies.map((e) => +(e.hp / e.maxHp).toFixed(2)) } : null,
           hv: HV ? { on: S.hv.on, cd: S.hv.cd, allies: S.hv.allies.length, rodsT: S.hv.rodsT, rodsCd: S.hv.rodsCd, arrows: S.hv.arrows.length, frT: S.hv.frT, usedFr: S.hv.usedFr, planes: S.hv.planes.length, bombs: S.hv.bombs.length, stats: S.hv.stats } : null, dead: S.p.dead, hp: S.p.hp, lives: S.p.lives }; }

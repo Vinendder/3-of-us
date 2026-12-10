@@ -56,7 +56,7 @@
     if (m.includes("rate limit") || status === 429) return "TOO MANY TRIES — WAIT A MINUTE";
     if (m.includes("database error saving new user")) return "THAT NAME CAN'T BE USED";
     for (const t of ["bad icon", "title locked", "you cannot rate yourself", "finish a game before rating players", "too many ratings",
-      "no such player", "hard mode is not out yet", "too many runs", "banned"]) if (m.includes(t)) return t.toUpperCase();
+      "no such player", "bad mode", "too many runs", "banned"]) if (m.includes(t)) return t.toUpperCase();
     if (status === 404 || m.includes("could not find the function")) return "THE SERVER NEEDS THE NEW SETUP SCRIPT";
     return "SOMETHING WENT WRONG — TRY AGAIN";
   };
@@ -168,6 +168,16 @@
       } catch (e) {} finally { busy = false; }
     };
     run.taint = (why) => { run.tainted = run.tainted || why; };
+    // the page is closing: send the finish straight away (no waiting for a token refresh), it outlives the page
+    run.finishNow = (score, wave = null, stats = null) => {
+      if (run.done || run.tainted || !run.id || !session) return;
+      run.done = true;
+      try {
+        fetch(SUPABASE_URL + "/rest/v1/rpc/finish_run", { method: "POST", keepalive: true,
+          headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+          body: JSON.stringify({ p_run: run.id, p_score: Math.floor(score), p_wave: wave, p_stats: stats }) }).catch(() => {});
+      } catch (e) {}
+    };
     run.finish = async (score, wave = null, stats = null) => {
       if (run.done) return { ranked: false, reason: "already finished" };
       run.done = true;

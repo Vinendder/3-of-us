@@ -220,6 +220,7 @@ html.arcade-cover body > :not(#arcade), html.arcade-cover body > :not(#arcade) *
 .ar-orient span { font: 8px var(--ar-pixel); color: #8d96c9; letter-spacing: .14em; }
 .ar-orient button { border: 0; padding: 9px 12px 8px; font-size: 9px !important; background: #0e1440; box-shadow: 0 0 0 3px #4b5490; }
 .ar-orient [aria-pressed="true"] { background: var(--ar-cyan); color: var(--ar-navy); box-shadow: 0 0 0 3px var(--ar-cyan); }
+.ar-diff [data-diff="hard"][aria-pressed="true"] { background: var(--ar-red); color: #fff; box-shadow: 0 0 0 3px var(--ar-red), 0 0 16px rgba(255, 59, 59, .6); }
 
 /* BOOST button (one button sits on the right, above the HUD strip) */
 .ar-touch .col { display: flex; flex-direction: column-reverse; gap: 12px; align-items: center; }

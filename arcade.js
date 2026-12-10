@@ -31,13 +31,16 @@
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true, fps: true, lowGfx: false,
+  const settings = Object.assign({ mode: "auto", loopIdx: 0, vol: 6, sfx: true, haptics: true, fps: true, lowGfx: false, diff: "normal",
     orient: isTouch && innerWidth > innerHeight ? "landscape" : "portrait" }, store.get("friends-arcade", {}));
   const saveSettings = () => store.set("friends-arcade", settings);
   const hiScores = store.get("friends-arcade-hi", {});         // guest high scores (this device only)
   const ACC = window.ACCOUNTS || null;                          // accounts.js: signed-in players keep their scores online
   const me = () => (ACC && ACC.user()) || null;
-  const hiFor = (id) => (me() ? ACC.best(id) : hiScores[id] || 0);
+  // high score per game + mode (Face Invaders HARD has its own); guests keep "shooter:hard" on this device
+  const hiKey = (id, mode) => (mode === "hard" ? id + ":hard" : id);
+  const hiFor = (id, mode = "normal") => (me() ? ACC.best(id, mode) : hiScores[hiKey(id, mode)] || 0);
+  let playMode = "normal";                                       // the mode of the game being played
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const pad = (n, l = 6) => String(Math.max(0, Math.floor(n))).padStart(l, "0");
 
@@ -403,6 +406,7 @@
       <p class="ar-sub" data-sub></p>
       <div class="ar-chars">${FRIENDS.map((f, i) => `<button class="ar-char" data-char="${i}" style="--fc:${f.color}"><canvas width="26" height="26"></canvas><b>${f.name.toUpperCase()}</b><div class="ar-stats" hidden></div></button>`).join("")}</div>
       <div class="ar-orient" hidden><span>SCREEN</span><button data-orient="portrait">PORTRAIT</button><button data-orient="landscape">LANDSCAPE</button></div>
+      <div class="ar-orient ar-diff" hidden><span>MODE</span><button data-diff="normal">NORMAL</button><button data-diff="hard">HARD</button></div>
       <div class="ar-row"><button class="ar-pbtn" data-ar="menu">&lt; BACK</button><button class="ar-pbtn green" data-ar="start">START &gt;</button></div>
     </section>
     <section class="ar-screen ar-stage" data-screen="game" hidden>
@@ -617,7 +621,7 @@
     const list = $("[data-lb]", root), meEl = $("[data-lbme]", root), req = ++boardReq;
     $$("[data-bset]", root).forEach((set) => $$("[data-bv]", set).forEach((b) => b.setAttribute("aria-selected", b.dataset.bv === board[set.dataset.bset])));
     meEl.textContent = "";
-    if (board.mode === "hard") { list.innerHTML = `<li class="msg">HARD MODE IS COMING SOON</li>`; return; }
+    if (board.mode === "hard" && board.game !== "shooter") { list.innerHTML = `<li class="msg">HARD MODE IS FACE INVADERS ONLY</li>`; return; }
     list.innerHTML = `<li class="msg">LOADING…</li>`;
     try {
       const res = await ACC.leaderboard({ game: board.game, mode: board.mode, pilot: board.pilot || null, period: board.period }, fresh);
@@ -691,7 +695,7 @@
       const [m, k, goal] = t.need, cur = Math.min(goal, Number((P[m] || {})[k]) || 0);
       const bar = got || hide ? "" : `<span class="pg"><u style="width:${(cur / goal) * 100}%"></u></span><small class="pn">${cur.toLocaleString()} / ${goal.toLocaleString()}</small>`;
       const label = t.tier.includes(t.rarity) ? t.tier : `${t.rarity} · ${t.tier}`;
-      const soon = !got && !hide && m === "hard" ? " · HARD MODE COMING SOON" : "";
+      const soon = "";
       return `<li class="${got ? "got" : ""}${hide ? " secret" : ""}"><span class="tr">${esc(label)}${soon}</span>
         <b>${got ? titleHtml(t.id) : hide ? "? ? ? ? ?" : esc(t.name)}</b><small>${hide ? "A secret title. Nobody knows how to earn it." : esc(t.desc)}${got ? " ✓" : ""}</small>${bar}</li>`;
     }).join("");
@@ -758,6 +762,11 @@
         + `<div class="ab">ABILITY: ${st.ability ? ((G.ABILITIES && G.ABILITIES[st.ability] && G.ABILITIES[st.ability].name) || String(st.ability)).toUpperCase() : "SOON"}</div>`;
     });
   }
+  function renderDiff() {
+    const box = $(".ar-diff", root);
+    box.hidden = gameId !== "shooter";
+    $$("[data-diff]", box).forEach((b) => b.setAttribute("aria-pressed", b.dataset.diff === settings.diff));
+  }
   function renderOrient() {
     const box = $(".ar-orient", root), G = window.ARCADE_GAMES && window.ARCADE_GAMES[gameId];
     box.hidden = !(G && G.dims);
@@ -766,7 +775,7 @@
   function chooseGame(id) {
     gameId = id; SFX.select();
     $("[data-sub]", root).textContent = id === "runner" ? "Who's running today?" : "Who's flying the ship?";
-    renderChars(); renderStats(); renderOrient(); show("select");
+    renderChars(); renderStats(); renderOrient(); renderDiff(); show("select");
   }
 
   // ---------- Starting / stopping games ----------
@@ -803,7 +812,7 @@
   const api = {
     SFX, FRIENDS, PAL, ART, drawArt, pixelFace, pad, isTouch,
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
-    hi: () => hiFor(gameId),
+    hi: () => hiFor(gameId, playMode),
     low: () => !!settings.lowGfx,                     // LOW GFX (jukebox → DISPLAY): fewer particles and effects
     // FPS counter: games call this once per frame from their HUD (it counts frames and draws "60 FPS" if it's on)
     fps(ctx, x, y, size = 9) {
@@ -820,10 +829,13 @@
     // dips the arcade music (on = true) for a big moment, and brings it back (on = false)
     duck(on) { try { if (!music.audio.paused) mFade(on ? volume() * 0.12 : volume(), on ? 250 : 900); } catch (e) {} },
     // a spoken / sampled clip (e.g. an ability shout); the music dips under it
+    // loads a voice clip once, ahead of time (making a new one on every use stalled the game for a moment)
+    preloadVoice(src) { try { if (!voiceClips[src]) { const a = (voiceClips[src] = new Audio(src)); a.preload = "auto"; a.load(); } } catch (e) {} },
     voice(src) {
       if (!settings.sfx) return;
       try {
-        const a = new Audio(src); a.volume = 1;
+        const a = voiceClips[src] || (voiceClips[src] = new Audio(src)); a.volume = 1;
+        try { a.pause(); a.currentTime = 0; } catch (e) {}
         if (!music.audio.paused) mFade(volume() * 0.25, 200);
         a.onended = () => { if (!music.audio.paused) mFade(volume(), 600); };
         a.play().catch(() => {});
@@ -846,8 +858,9 @@
       return new Promise((res) => { chooseDone = (id) => { hideOver(); document.activeElement?.blur?.(); res(id); }; });
     },
     gameOver(score, note, info = {}) {
-      const best = hiFor(gameId), isNew = score > best, user = me(), id = gameId;
-      if (!user && isNew) { hiScores[id] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
+      const best = hiFor(gameId, playMode), isNew = score > best, user = me(), id = gameId;
+      if (!user && isNew) { hiScores[hiKey(id, playMode)] = Math.floor(score); store.set("friends-arcade-hi", hiScores); }
+      if (playMode === "hard") note = "HARD · " + (note || "");
       SFX.over(); overState = "over";
       showOver(`<h2>GAME OVER</h2><p class="score">SCORE ${pad(score)}</p>${note ? `<p>${note}</p>` : ""}${isNew ? `<p class="new">★ NEW HIGH SCORE! ★</p>` : `<p>HI-SCORE ${pad(best)}</p>`}
         <p class="ar-cloud" data-cloud>${user ? (isNew ? "☁ SAVING…" : "") : isNew ? "SIGN IN ON THE MENU TO PUT YOUR SCORES ON THE LEADERBOARD" : ""}</p>
@@ -865,6 +878,7 @@
     }
   };
   const fpsMeter = { n: 0, t0: 0, last: 0, v: 0, txt: "" };
+  const voiceClips = {};
   function showOver(html) { overEl.innerHTML = html; overEl.hidden = false; $("button", overEl)?.focus(); }
   function hideOver() { overEl.hidden = true; overEl.innerHTML = ""; overState = null; }
   let chooseDone = null;
@@ -898,16 +912,29 @@
       try { root.requestFullscreen?.().then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch (e) {}
     }
     paused = false; chooseDone = null;
-    run = me() ? ACC.startRun(gameId, FRIENDS[charIdx].key) : null;
-    game = G.create(canvas, Object.assign({ friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));
+    playMode = gameId === "shooter" && settings.diff === "hard" ? "hard" : "normal";
+    run = me() ? ACC.startRun(gameId, FRIENDS[charIdx].key, playMode) : null;
+    game = G.create(canvas, Object.assign({ mode: playMode, friend: FRIENDS[charIdx], landscape, fieldLength, stick: G.joystick && isTouch ? stick : null }, api));
     setTimeout(fitCanvas, 120); setTimeout(fitCanvas, 600);    fitCanvas();
     document.activeElement?.blur?.();                 // so SPACE never "clicks" a button mid-game
     SFX.start();
     game.start();
   }
+  // Leaving a game early (EXIT, MENU, RESTART, closing the tab) still saves it with the score so far, like END RUN.
+  // quick = the page is closing: send it in one go without waiting (keepalive)
+  function saveLeftGame(quick) {
+    const r = run; run = null;
+    if (!game || !game.progress || overState === "over") return;
+    const p = game.progress();
+    const hk = hiKey(gameId, playMode);
+    if (!me() && p.score > (hiScores[hk] || 0)) { hiScores[hk] = Math.floor(p.score); store.set("friends-arcade-hi", hiScores); }
+    if (r) (quick ? r.finishNow : r.finish)(p.score, p.wave ?? null, p.stats || null);
+  }
+  addEventListener("pagehide", () => { if (game) saveLeftGame(true); });
   function stopGame() {
+    if (game) saveLeftGame();
     if (game) { game.stop(); game = null; }
-    run = null;                                     // a game left early is never finished (and never ranked)
+    run = null;
     hideOver(); paused = false; chooseDone = null;
     $(".ar-rotate", root).hidden = true;
     root.classList.remove("ar-immersive");
@@ -917,7 +944,7 @@
     if (!game || overState === "over" || overState === "choose" || p === paused) return;
     paused = p; game.pause(p); SFX.pause();    if (p) { overState = "pause"; showOver(`<h2>PAUSED</h2><div class="ar-row"><button class="ar-pbtn green" data-ar="resume">RESUME</button>
       <button class="ar-pbtn cyan" data-ar="retry">RESTART</button><button class="ar-pbtn red" data-ar="endrun">END RUN</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>
-      <p class="ar-cloud">END RUN finishes the game here and keeps your score · MENU and RESTART throw it away</p>`); }
+      <p class="ar-cloud">END RUN, MENU, RESTART and EXIT all finish this game and keep your score</p>`); }
     else { hideOver(); document.activeElement?.blur?.(); }
   }
   // END RUN (pause menu): game over right now with the score so far, so it counts like any other finished game
@@ -1037,6 +1064,8 @@
     if (j === "sfx") { settings.sfx = !settings.sfx; saveSettings(); renderJuke(); return SFX.select(); }
     if (j === "haptics") { settings.haptics = !settings.haptics; saveSettings(); renderJuke(); haptic("pick"); return SFX.select(); }
     if (j === "fps" || j === "lowGfx") { settings[j] = !settings[j]; saveSettings(); renderJuke(); renderLowFx(); return SFX.select(); }
+    const df = t.closest("[data-diff]")?.dataset.diff;
+    if (df) { settings.diff = df; saveSettings(); SFX.select(); return renderDiff(); }
     const o = t.closest("[data-orient]")?.dataset.orient;
     if (o) { settings.orient = o; saveSettings(); SFX.select(); return renderOrient(); }
     const up = t.closest("[data-upg]");
@@ -1124,5 +1153,5 @@
   // ARCADE.wave(15) in the browser console jumps the running shooter to that wave (handy for testing bosses)
   // Using a helper turns the current game into a practice game: it is never sent to the leaderboard.
   const practice = () => run && run.taint("console helper used");
-  window.ARCADE = { open: openArcade, close: closeArcade, wave: (n) => (practice(), game && game._wave && game._wave(n)), clear: () => (practice(), game && game._clear && game._clear()), debug: () => game && game._debug && game._debug() };
+  window.ARCADE = { open: openArcade, close: closeArcade, wave: (n) => (practice(), game && game._wave && game._wave(n)), clear: () => (practice(), game && game._clear && game._clear()), boss: (f, who) => (practice(), game && game._boss && game._boss(f, who)), debug: () => game && game._debug && game._debug() };
 })();

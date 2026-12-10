@@ -31,6 +31,8 @@ alter table public.players alter column icon set default '01';
 -- 50 picture icons (media/arcade/icons/icon-01 … icon-50), all free; anything else goes back to 01
 update public.players set icon = '01' where icon !~ '^(0[1-9]|[1-4][0-9]|50)$';
 alter table public.players add column if not exists title text;
+-- titles handed out by hand (dashboard / SQL editor only), on top of the earned ones
+alter table public.players add column if not exists granted_titles text[] not null default '{}';
 alter table public.players add column if not exists bio text not null default '' check (char_length(bio) <= 160);
 
 -- every game played by a signed-in player (only the functions below touch this table)
@@ -148,6 +150,23 @@ begin
   return total;
 end $$;
 
+-- FACE INVADERS HARD (HARD_MODE in arcade-shooter.js): 8 enemies in wave 1, +2 every wave; the best enemy is worth
+-- 300 × 1.5 points, × 4 combo = 1800; same clear bonus; bosses as in normal (generous).
+create or replace function public._shooter_cap_hard(w integer) returns double precision
+language plpgsql immutable set search_path = '' as $$
+declare k integer; total double precision := 0;
+begin
+  for k in 1 .. least(coalesce(w, 0), 5000) loop
+    total := total + (8 + 2 * (k - 1)) * 1800 + 150 * k;
+    if k % 15 = 0 or k % 50 = 0 then total := total + 3 * 15000 * greatest(1, k / 15); end if;
+  end loop;
+  return total;
+end $$;
+create or replace function public._shooter_cap_for(mode text, w integer) returns double precision
+language sql immutable set search_path = '' as $$
+  select case when mode = 'hard' then public._shooter_cap_hard(w) else public._shooter_cap(w) end
+$$;
+
 -- checks one report of a run; returns null if fine, or the reason it is refused
 create or replace function public._run_check(r public.runs, p_score bigint, p_wave integer) returns text
 language plpgsql stable set search_path = '' as $$
@@ -157,21 +176,22 @@ declare
   shifts  double precision;
 begin
   if p_score is null or p_score < 0 then return 'bad score'; end if;
-  if p_score < r.last_score then return 'score went down'; end if;
+  -- HARD: Mega Varun's TIME RIP sends you back 5 waves with the score you had then, so both may go down there
+  if p_score < r.last_score and r.mode <> 'hard' then return 'score went down'; end if;
   if r.game = 'runner' then
     if p_score > 0.65 * public._runner_dist(elapsed) + 1000 then return 'score too high for the time played'; end if;
     if p_score - r.last_score > 0.65 * 940 * dt + 1000 then return 'score jumped too fast'; end if;
     return null;
   end if;
   -- shooter
-  if p_wave is null or p_wave < r.last_wave then return 'bad wave'; end if;
+  if p_wave is null or p_wave < r.last_wave - (case when r.mode = 'hard' then 5 else 0 end) then return 'bad wave'; end if;
   -- a wave takes 3 s at the very least; Varun's SPATIAL SHIFT can also skip 3 waves once every 20 s
   shifts := case when r.pilot = 'varun' then 1 else 0 end;
   if p_wave > 2 + floor(elapsed / 3) + shifts * 3 * (1 + floor(elapsed / 20)) then return 'waves too fast'; end if;
   if p_wave - r.last_wave > 1 + floor(dt / 3) + shifts * 3 * (1 + floor(dt / 20)) then return 'waves jumped too fast'; end if;
   -- escorts, heals and leftovers are covered by 2500 points a second on top
-  if p_score > public._shooter_cap(p_wave) + 2500 * elapsed + 15000 then return 'score too high for the wave reached'; end if;
-  if p_score - r.last_score > public._shooter_cap(p_wave) - public._shooter_cap(greatest(0, r.last_wave - 1)) + 2500 * dt + 15000 then
+  if p_score > public._shooter_cap_for(r.mode, p_wave) + 2500 * elapsed + 15000 then return 'score too high for the wave reached'; end if;
+  if p_score - r.last_score > public._shooter_cap_for(r.mode, p_wave) - public._shooter_cap_for(r.mode, greatest(0, r.last_wave - 1)) + 2500 * dt + 15000 then
     return 'score jumped too fast';
   end if;
   return null;
@@ -179,6 +199,24 @@ end $$;
 
 -- ---------- Runs: start, ping, finish ----------
 drop function if exists public.start_run(text, text);
+-- a game the player left without a game over (page closed, phone killed it): it counts with the last score the
+-- server checked (ping_run). Flagged games stay refused. Kill / boss stats only come at game over, so no titles from these.
+create or replace function public._close_open_runs(uid uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare o public.runs;
+begin
+  for o in select * from public.runs where player_id = uid and finished_at is null and flagged is null and last_score > 0 for update loop
+    update public.runs set finished_at = o.last_at, final_score = o.last_score,
+      final_wave = case when o.game = 'shooter' then o.last_wave end where id = o.id;
+    insert into public.bests as b (player_id, game, mode, pilot, best, wave, secs, run_id, set_at)
+    values (uid, o.game, o.mode, o.pilot, o.last_score, case when o.game = 'shooter' then o.last_wave end,
+            extract(epoch from o.last_at - o.started_at)::integer, o.id, o.last_at)
+    on conflict (player_id, game, mode, pilot) do update
+      set best = excluded.best, wave = excluded.wave, secs = excluded.secs, run_id = excluded.run_id, set_at = excluded.set_at
+      where excluded.best > b.best;
+  end loop;
+end $$;
+
 create or replace function public.start_run(p_game text, p_pilot text, p_mode text default 'normal') returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare uid uuid := auth.uid(); rid uuid;
@@ -186,10 +224,11 @@ begin
   if uid is null then raise exception 'not signed in'; end if;
   if exists (select 1 from public.players where id = uid and banned) then raise exception 'banned'; end if;
   if p_game not in ('runner', 'shooter') or p_pilot not in ('ganesh', 'varun', 'vinendder') then raise exception 'bad run'; end if;
-  if coalesce(p_mode, 'normal') <> 'normal' then raise exception 'hard mode is not out yet'; end if;   -- open 'hard' with its own limits
+  if coalesce(p_mode, 'normal') not in ('normal', 'hard') or (p_mode = 'hard' and p_game <> 'shooter') then raise exception 'bad mode'; end if;
   if (select count(*) from public.runs where player_id = uid and started_at > now() - interval '10 minutes') >= 40 then
     raise exception 'too many runs';
   end if;
+  perform public._close_open_runs(uid);              -- earlier games left without a game over still count
   insert into public.runs (player_id, game, pilot, mode) values (uid, p_game, p_pilot, coalesce(p_mode, 'normal')) returning id into rid;
   return rid;
 end $$;
@@ -237,10 +276,11 @@ begin
   exception when others then return 'bad stats'; end;
   if least(kills, bosses, pups, lives, hits) < 0 then return 'bad stats'; end if;
   -- enemies in the waves reached, plus escorts / extras (generous: 2 a second)
-  if kills > public._shooter_enemies(p_wave) + 2 * elapsed + 60 then return 'too many kills'; end if;
+  if kills > (case when r.mode = 'hard' then (select coalesce(sum(8 + 2 * (k - 1)), 0) from generate_series(1, least(coalesce(p_wave, 0), 20000)) k)
+               else public._shooter_enemies(p_wave) end) + 2 * elapsed + 60 then return 'too many kills'; end if;
   -- at most three bosses on each boss wave reached
   select count(*) into bw from generate_series(1, least(coalesce(p_wave, 0), 20000)) k where k % 15 = 0 or k % 50 = 0;
-  if bosses > 3 * bw then return 'too many bosses'; end if;
+  if bosses > 3 * bw + (case when r.mode = 'hard' then 1 else 0 end) then return 'too many bosses'; end if;   -- (+1: HARD test boss on wave 1)
   -- pickups only drop from kills (bosses drop 3)
   if pups > kills + 3 * bosses + 10 then return 'too many power-ups'; end if;
   -- you start with 3 lives; more only come from power-ups; each lost life is at least one hit
@@ -361,7 +401,8 @@ begin
   if (h ->> 'vinendder')::bigint >= 250 then t := t || 'godfall'::text; end if;
   -- SECRET: one billion points in one HARD game without losing a single health point
   if (h ->> 'nohit')::bigint >= 1000000000 then t := t || 'point_null'::text; end if;
-  return t;
+  -- plus any titles given by hand (players.granted_titles)
+  return array(select distinct x from unnest(t || coalesce((select granted_titles from public.players where id = uid), '{}'::text[])) x);
 end $$;
 drop function if exists public._achievements(uuid);
 -- titles from the old placeholder list are cleared
@@ -434,8 +475,8 @@ end $$;
 
 -- ---------- Function permissions ----------
 revoke all on function public._runner_dist(double precision), public._shooter_cap(integer),
-  public._run_check(public.runs, bigint, integer), public._shooter_enemies(integer), public._stats_check(public.runs, integer, jsonb),
-  public._progress(uuid), public._titles(uuid) from public, anon, authenticated;
+  public._run_check(public.runs, bigint, integer), public._shooter_enemies(integer), public._shooter_cap_hard(integer), public._shooter_cap_for(text, integer), public._stats_check(public.runs, integer, jsonb),
+  public._progress(uuid), public._titles(uuid), public._close_open_runs(uuid) from public, anon, authenticated;
 revoke all on function public.start_run(text, text, text), public.ping_run(uuid, bigint, integer),
   public.finish_run(uuid, bigint, integer, jsonb), public.set_profile(text, text, text), public.rate_player(text, numeric),
   public.leaderboard(text, text, text, text, integer), public.get_profile(text) from public, anon;
