@@ -120,32 +120,93 @@
     bombDrop:    { group: "heavenly", files: ["media/arcade/sfx/bomb-drop.m4a"],        vol: 0.45, gap: 0.05, perSec: 2, voices: 2 },   // the falling whistle
     rodWhistle:  { group: "heavenly", files: ["media/arcade/sfx/bomb-drop.m4a"],        vol: 0.35, gap: 0.05, perSec: 3, voices: 3 },   // RODS FROM GOD falling
     gatling:     { group: "heavenly", files: ["media/arcade/sfx/gatling.m4a"],          vol: 0.45, gap: 0.05, perSec: 2, voices: 2, rate: 3 },
-    flyby:       { group: "heavenly", files: ["media/arcade/sfx/flyby.m4a"],            vol: 0.5,  gap: 0.05, perSec: 4, voices: 4, offset: 1.5 }   // cut off when the jet leaves the screen
+    flyby:       { group: "heavenly", files: ["media/arcade/sfx/flyby.m4a"],            vol: 0.5,  gap: 0.05, perSec: 4, voices: 4, offset: 1.5 },  // cut off when the jet leaves the screen
+    // SPACE RAPTURE (Varun): loaded when someone plays as him
+    bonesCrack:  { group: "rapture",  files: ["media/arcade/sfx/bones-crack.mp3"],      vol: 1,    gap: 0.5,  perSec: 3, voices: 3, offset: 0.3 },  // played 3 times, 1 s apart: space cracks
+    cero:        { group: "rapture",  files: ["media/arcade/sfx/cero.mp3"],             vol: 1,    gap: 0,    perSec: 1, voices: 1, offset: 0.5 },  // the black hole (skips the silent start)
+    // loop = [from, to] seconds: keeps repeating that part until stopped
+    ceroReverse: { group: "rapture",  files: ["media/arcade/sfx/cero-reverse.m4a"],     vol: 1,    gap: 0,    perSec: 1, voices: 1 },   // SPATIAL SHIFT: the black hole closing (cero backwards, ends sucked in at 3.05 s)
+    chainHit:    { group: "rapture",  files: ["media/arcade/sfx/chain-hit.m4a"],        vol: 0.85, gap: 0.04, perSec: 6, voices: 4 },   // CHAIN RAPTURE: every hit (first 2 s of the lightning, silence trimmed)
+    chainBlast:  { group: "rapture",  files: ["media/arcade/sfx/chain-blast.m4a"],      vol: 1,    gap: 0.2,  perSec: 2, voices: 2 },   // CHAIN RAPTURE: the shockwave (first 2 s; the file is boosted ~2x, then 1.5x again)
+    spaceHum:    { group: "rapture",  files: ["media/arcade/sfx/space-hum.mp3"],        vol: 0.75, gap: 0,    perSec: 1, voices: 1, loop: [0.6, 9.3] }    // once the opening sounds are done, loops while the rapture stays on
   };
   const soundBufs = {}, soundPools = {}, soundTimes = {}, soundLive = {};
   let soundsLoading = false;
+  // Opened from disk (file://) the browser can't fetch sound files, and Safari often refuses to play <audio> copies that
+  // start a moment after a key press (the SPACE RAPTURE opening). So these groups come packed inside a script
+  // (made by tools/pack-sounds.py) and play through Web Audio like on the live site.
+  const SOUND_PACKS = { rapture: "media/arcade/sfx/pack-rapture.js" };
+  const packState = {};                                      // group -> "loading" | "done" | "failed"
+  const isFile = location.protocol === "file:";
+  const packGroup = (src) => { for (const k in SOUNDS) if (SOUNDS[k].files.includes(src) && SOUNDS[k].group && SOUND_PACKS[SOUNDS[k].group]) return SOUNDS[k].group; return null; };
+  function decodeInto(src, bytes) {
+    const a = audioCtx();
+    if (!a) { soundBufs[src] = false; return; }
+    new Promise((ok, no) => a.decodeAudioData(bytes, ok, no))
+      .then((buf) => { soundBufs[src] = buf; })
+      .catch(() => { soundBufs[src] = false; });            // false = use the <audio> fallback
+  }
+  function decodePacked(src) {
+    const b64 = (window.ARCADE_SFX || {})[src];
+    if (!b64) { soundBufs[src] = false; return; }
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    decodeInto(src, u.buffer);
+  }
+  function loadPack(group) {
+    if (packState[group]) return;
+    packState[group] = "loading";
+    const sc = document.createElement("script");
+    sc.src = SOUND_PACKS[group];
+    sc.onload = () => {
+      packState[group] = "done";
+      for (const src in soundBufs) if (soundBufs[src] === null && packGroup(src) === group) decodePacked(src);
+    };
+    sc.onerror = () => { packState[group] = "failed"; for (const src in soundBufs) if (soundBufs[src] === null && packGroup(src) === group) soundBufs[src] = false; };
+    document.head.appendChild(sc);
+  }
   function loadSrc(src) {
     if (soundBufs[src] !== undefined) return;
     const a = audioCtx();
     soundBufs[src] = null;                                     // null = still loading
-    if (!a || location.protocol === "file:") { soundBufs[src] = false; return; }
-    fetch(src).then((r) => r.arrayBuffer())
-      .then((b) => new Promise((ok, no) => a.decodeAudioData(b, ok, no)))
-      .then((buf) => { soundBufs[src] = buf; })
-      .catch(() => { soundBufs[src] = false; });            // false = use the <audio> fallback
+    if (a && isFile) {
+      const g = packGroup(src);
+      if (g && packState[g] !== "failed") { if (packState[g] === "done") decodePacked(src); else loadPack(g); return; }
+    }
+    if (!a || isFile) { soundBufs[src] = false; return; }
+    fetch(src).then((r) => r.arrayBuffer()).then((b) => decodeInto(src, b)).catch(() => { soundBufs[src] = false; });
   }
   // group = undefined: the everyday sounds (loaded when the arcade opens); otherwise only that group
   function loadSounds(group) {
-    for (const k in SOUNDS) if (SOUNDS[k].group === group) SOUNDS[k].files.forEach(loadSrc);
+    for (const k in SOUNDS) if (SOUNDS[k].group === group) SOUNDS[k].files.forEach((src) => { loadSrc(src); if (soundBufs[src] === false) poolFor(k, SOUNDS[k], src); });
   }
+  // Safari (and iPhones) only let an <audio> copy play later if it was started once during a real tap / key press.
+  // The rapture sounds start a moment AFTER the key press, so every copy is unlocked silently on the next press.
+  function poolFor(key, S, src) {
+    const pk = key + "|" + src;                                // each sound name has its own copies (two names can share a file)
+    return soundPools[pk] || (soundPools[pk] = { i: 0, list: Array.from({ length: S.voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) });
+  }
+  function unlockPools() {
+    for (const pk in soundPools) for (const a of soundPools[pk].list) {
+      if (a._unlocked || a._unlocking || a._live) continue;
+      a._unlocking = true; a.muted = true;
+      const pr = a.play();
+      const done = () => { a._unlocking = false; if (!a._live) { try { a.pause(); a.currentTime = 0; } catch (e) {} } a.muted = false; };
+      if (pr && pr.then) pr.then(() => { a._unlocked = true; done(); }, done); else { a._unlocked = true; done(); }
+    }
+  }
+  ["keydown", "pointerdown", "touchend"].forEach((ev) => document.addEventListener(ev, unlockPools, true));
   function preloadSounds() {
     if (soundsLoading) return; soundsLoading = true;
     loadSounds(undefined);
   }
   function playFallback(key, S, src, vol) {
-    if (!soundPools[src]) soundPools[src] = { i: 0, list: Array.from({ length: S.voices }, () => { const a = new Audio(src); a.preload = "auto"; return a; }) };
-    const pool = soundPools[src], a = pool.list[pool.i++ % pool.list.length];
-    a.currentTime = S.offset || 0; a.volume = vol;
+    const pool = poolFor(key, S, src), a = pool.list[pool.i++ % pool.list.length];
+    a._live = true; a.muted = false; a.onended = () => { a._live = false; };
+    try { a.currentTime = S.offset || 0; } catch (e) {}
+    a.volume = Math.min(1, vol);
+    a.ontimeupdate = S.loop ? () => { if (a.currentTime >= S.loop[1]) a.currentTime = S.loop[0]; } : null;
+    a.loop = !!S.loop;
     if (S.rate) { a.preservesPitch = false; a.playbackRate = S.rate; }
     a.play().catch(() => {});
     return a;
@@ -163,11 +224,12 @@
     const src = S.files[Math.floor(Math.random() * S.files.length)];
     if (soundBufs[src] === undefined) loadSrc(src);           // not asked for yet: start loading it now
     const buf = soundBufs[src];
-    const vol = Math.min(1, S.vol * volume);
+    const vol = S.vol * volume;                                // Web Audio can go above 1 (louder than the file)
     try {
       if (buf) {
         const a = audioCtx(), s = a.createBufferSource(), g = a.createGain();
         s.buffer = buf; if (S.rate) s.playbackRate.value = S.rate;
+        if (S.loop) { s.loop = true; s.loopStart = S.loop[0]; s.loopEnd = S.loop[1]; }
         g.gain.value = vol; s.connect(g).connect(a.destination); s.start(0, S.offset || 0);
         const live = soundLive[key] || (soundLive[key] = new Set());
         live.add(s); s.onended = () => live.delete(s);
@@ -176,7 +238,7 @@
       } else if (buf === false) {
         const el = playFallback(key, S, src, vol);
         times.push(now);
-        return { stop() { try { el.pause(); } catch (e) {} } };
+        return { stop() { try { el.pause(); el._live = false; } catch (e) {} } };
       }
       return false;                                          // still loading: use the synth sound this time
     } catch (e) { return false; }
@@ -184,7 +246,7 @@
   function stopSound(key) {
     const S = SOUNDS[key]; if (!S) return;
     if (soundLive[key]) { soundLive[key].forEach((s) => { try { s.stop(); } catch (e) {} }); soundLive[key].clear(); }
-    S.files.forEach((src) => soundPools[src] && soundPools[src].list.forEach((a) => { try { a.pause(); } catch (e) {} }));
+    S.files.forEach((src) => { const pl = soundPools[key + "|" + src]; if (pl) pl.list.forEach((a) => { try { a.pause(); a._live = false; } catch (e) {} }); });
   }
 
   // ---------- Haptics (phone buzz) ----------
@@ -472,6 +534,8 @@
     font: (px) => `${px}px "Press Start 2P", "Courier New", monospace`,
     hi: () => hiScores[gameId] || 0,
     haptic, sound, stopSound, loadSounds,
+    // dips the arcade music (on = true) for a big moment, and brings it back (on = false)
+    duck(on) { try { if (!music.audio.paused) mFade(on ? volume() * 0.12 : volume(), on ? 250 : 900); } catch (e) {} },
     // a spoken / sampled clip (e.g. an ability shout); the music dips under it
     voice(src) {
       if (!settings.sfx) return;

@@ -18,7 +18,7 @@
   //   ability  = special move (see section 5 below), or null for none yet
   const PILOTS = {
     ganesh:    { attack: 8, health: 5, speed: 5, boost: 5, accuracy: 6, ability: "heavenly" },
-    varun:     { attack: 5, health: 8, speed: 4, boost: 8, accuracy: 5, ability: null },
+    varun:     { attack: 5, health: 8, speed: 4, boost: 8, accuracy: 5, ability: "spaceRapture" },
     vinendder: { attack: 5, health: 4, speed: 8, boost: 5, accuracy: 8, ability: "exMachina" }
   };
   // What one point of each stat is worth in the game:
@@ -200,6 +200,77 @@
     }
   };
 
+  // SPACE RAPTURE (Varun). 1 = switch the rapture ON: time stops, space cracks, a black hole opens around your ship.
+  // It stays on until you press 1 again; then the black hole collapses, time restarts and the cooldown begins.
+  // The opening timings follow the sounds (bones-crack.mp3 ×3, then cero.mp3), so change them together.
+  ABILITIES.spaceRapture = {
+    name: "SPACE RAPTURE",
+    rapture: {
+      name: "SPACE RAPTURE",
+      short: "RAPTURE",      // phone button label
+      cooldown: 20,          // seconds before it can be used again, counted from when you switch it off
+      holeArea: 2,           // black hole size: this many times the AREA of Heaven's Charm...
+      holeSize: 2,           // ...and then this many times bigger again
+      crackCover: 0.75,      // share of the playfield the cracks spread over
+      bones: [0.25, 1.25, 2.25],   // seconds after pressing 1 when each bone crack plays (the cracks snap in with it)
+      ceroAt: 3.55,          // when the cero sound starts
+      burstAt: 4.0,          // the black hole bursts out of your ship (the cero's first hit)
+      swells: [5.05, 6.2],   // the black hole swells (the cero's later hits)
+      humAt: 9.5,            // after the cero fades, space-hum.mp3 loops for as long as the rapture stays on
+      minOn: 4.8,            // earliest it can end (just after the burst); pressing 1 sooner ends it then
+      collapseTime: 0.5,     // seconds the black hole takes to collapse when you switch it off
+      fadeTime: 2,           // seconds the broken glass takes to fly away after time restarts
+      endKillSpeed: 1400,    // when it ends EVERY enemy (and boss) dies, in a wave spreading out this fast (pixels / second)
+      freezeTime: 0.35,      // seconds time takes to grind to a halt at the start (and to speed up again at the end)
+      drift: 16,             // how fast things float while time is stopped (pixels / second)
+      spin: 0.5,             // how fast they turn while floating (radians / second)
+      shipDrift: 7,          // your ship floats too, a little slower
+      breakEnemies: true,    // enemies inside the cracks shatter, a batch on each heartbeat
+      breakFrom: 4.4,        // when the shattering starts
+      breakShare: 0.34,      // share of the cracked enemies that shatter on each heartbeat
+      bossDrain: 0.03,       // a cracked boss loses this share of its full health on every heartbeat (double on the burst and swells)...
+      bossFloor: 0.5,        // ...but never below this share while the rapture is on. Ending the rapture kills every boss.
+      glints: 30,            // twinkling sparkles on the cracks (fewer = lighter on phones)
+      heartbeat: { slow: 0.86, fast: 0.6, zoom: 0.075, dark: 0.55 }   // seconds per beat before / after the burst, zoom punch, edge darkening
+    },
+    // key 2 (phone: SHIFT): only while the rapture is on, and never with a boss on screen.
+    // Your ship dives into the black hole, skips waves (full score for each, as if you'd killed everything on a max combo),
+    // then the black hole closes (cero backwards), the cracks heal, and you come back. Enemies still there are left at 25% health.
+    // This ENDS the rapture (no kill-everything ending), and the rapture cooldown starts.
+    shift: {
+      name: "SPATIAL SHIFT",
+      waves: 3,              // waves skipped (stops early so you never skip a boss wave)
+      diveTime: 1.0,         // seconds your ship takes to be pulled into the black hole
+      tickGap: 0.8,          // seconds between each skipped wave inside
+      closeTime: 3.05,       // seconds the black hole takes to close (matches cero-reverse.m4a, which sucks in at 3.05 s)
+      leftHealth: 0.25       // enemies still around when you come back are left with this share of their health
+    },
+    // key 3 (phone: CHAIN): works with or without the rapture. Your ship becomes a crack in space that jumps enemy to enemy.
+    // After every 2 hits a timing bar appears (time slows): press 3 / CHAIN while the pin is in the glowing zone to keep going.
+    // Miss (or wait too long) and the shockwave goes off early. After the last hit: shockwave, then your ship comes back.
+    chain: {
+      name: "CHAIN RAPTURE",
+      cooldown: 7,           // seconds before it can be used again (after it ends)
+      hits: 8,               // enemies it jumps through
+      checkEvery: 2,         // a timing bar after every this many hits
+      hopTime: 0.13,         // seconds one jump takes
+      pauseTime: 0.09,       // seconds it rests on an enemy before the next jump
+      range: 640,            // how far it can jump to the next enemy
+      hitDamage: 0.75,       // share of an enemy's full health each hit takes
+      bossHit: 12,           // damage when it jumps through a boss
+      qteTime: 3,            // seconds to press in time (the bar disappears after this: a miss)
+      qteSpeed: 0.85,        // starting pin speed (bar widths per second)
+      qteSpeedUp: 1.35,      // the pin gets this much faster every time it touches an edge
+      qteZone: 0.22,         // width of the glowing zone (share of the bar)
+      slowMo: 0.15,          // how fast time runs while the bar is up (1 = normal)
+      shockRadius: 330,      // enemies this close to the shockwave are pushed back and hurt
+      shockPush: 760,        // how hard they're pushed (pixels / second at the centre; they slide to a stop)
+      shockFriction: 0.04,   // how quickly the push dies away (lower = stops sooner)
+      shockDamage: 0.25,     // share of their full health they lose
+      bossShockDamage: 0.05  // share of a boss's full health it loses
+    }
+  };
+
   // ╔══════════════════════════════════════════════════════════════════╗
   // ║  6) CAMERA  — shake and lean. 0 turns a part off; 2 = double.      ║
   // ╚══════════════════════════════════════════════════════════════════╝
@@ -221,6 +292,12 @@
     // FREEDOM: the whole camera shakes this many times harder while the strike is on (on top of the hits below)
     freedomIntensity: 2.2,
     freedomShake: { call: 1, bomb: 0.7, missile: 0.3, strafe: 2.5, planeDown: 0.5 },   // strafe = per second of A-10 gunfire
+    // SPACE RAPTURE ending: the camera shakes this many times harder than normal (FREEDOM is 2.2), for this many seconds
+    raptureEndIntensity: 4, raptureEndTime: 1.8,
+    chainHitShake: 0.5,      // CHAIN RAPTURE: shake on every hit (0-1), kicked in the direction the ship was flying
+    chainHitKick: 22,        // ...how far that kick throws the camera (pixels)
+    chainBlastIntensity: 3,  // CHAIN RAPTURE explosion: how violent (FREEDOM is 2.2, the SPACE RAPTURE ending is 4)
+    chainBlastTime: 1.1,     // ...and how many seconds it lasts
     abilityShake: { summon: 0.75, grab: 0.45, throw: 0.7, impact: 0.85, ram: 0.3, punch: 0.4, barrage: 0.95, missile: 0.07 }
   };
   // ════════════════════════════════════════════════════════════════════
@@ -278,12 +355,14 @@
       const ab = ABILITIES[(PILOTS[f.key] || {}).ability];
       const pads = [{ stick: true, side: "left" }, { key: "Shift", label: "BOOST", side: "right", big: true }];
       if (ab) {
-        pads.push({ key: "1", label: ab.charm ? "CHARM" : ab.name, side: "right" });
+        pads.push({ key: "1", label: ab.charm ? "CHARM" : ab.rapture ? ab.rapture.short : ab.name, side: "right" });
         if (ab.barrage) pads.push({ key: "2", label: "BARRAGE", side: "right" });
         if (ab.tear) pads.push({ key: "3", label: "TEAR", side: "right" });
         if (ab.defence) pads.push({ key: "z", label: "ATTACK", side: "right" });
         if (ab.rods) pads.push({ key: "2", label: "RODS", side: "right" });
         if (ab.freedom) pads.push({ key: "3", label: "FREEDOM", side: "right" });
+        if (ab.shift) pads.push({ key: "2", label: "SHIFT", side: "right" });
+        if (ab.chain) pads.push({ key: "3", label: "CHAIN", side: "right" });
       }
       return pads;
     },
@@ -342,6 +421,8 @@
       const AB = ps.ability === "exMachina" ? ABILITIES.exMachina : null;   // Vinendder's gauntlets
       const HV = ps.ability === "heavenly" ? ABILITIES.heavenly : null;     // Ganesh's Heavenly Damnation
       if (HV && api.loadSounds) api.loadSounds("heavenly");                // his airstrike sounds are only loaded when he flies
+      const RP = ps.ability === "spaceRapture" ? ABILITIES.spaceRapture.rapture : null;   // Varun's Space Rapture
+      if (RP && api.loadSounds) api.loadSounds("rapture");
       const allFaces = [];
       FRIENDS.forEach((f) => (f.img || []).forEach((img) => allFaces.push({ img, f })));
       const pilot = pixelFace(friend.img[0], 20);
@@ -361,10 +442,12 @@
           p: { x: W / 2, y: LAND ? H - 120 : H - 150, vx: 0, vy: 0, hp: ST.hp, lives: 3, inv: 2, fire: 0, shots: 0, dead: 0, boost: ST.tank, boostWait: 0, boosting: false, flash: 0, bank: 0 },
           bullets: [], eb: [], enemies: [], bosses: [], items: [], parts: [], rings: [], texts: [], lines: [],
           cam: { trauma: 0, tilt: 0, pitch: 0, kx: 0, ky: 0, n: { x: 0, y: 0, r: 0, tx: 0, ty: 0, tr: 0, t: 0 } }, flash: 0, flashC: "#fff", slow: 0, hitSnd: 0, combo: 0, comboT: 0, killBuzz: 0,
-          banner: null, warnT: 0, over: false,
+          banner: null, warnT: 0, over: false, upgOwed: 0,
+          ch: { on: false, cd: 0, padT: 0, segs: [], nodes: [], ghosts: [], quake: 0 },
           ab: { on: 0, cd: 0, open: 0, missiles: 0, fireT: 0, used2: false, finger: 0, padT: 0,
                 arms: [newArm(-1), newArm(1)], thrown: [], rockets: [], debris: [], stats: { grabs: 0, throws: 0, hits: 0, tears: 0, rips: 0, strikes: 0 }, stance: "defence", nextArm: 0, tearCd: 0, tearing: null },
           hv: newHv(),
+          rp: { on: false, cd: 0, padT: 0, t: 0 },
           planet: { x: rnd(80, W - 80), y: -200, r: rnd(60, 110), c: pick(["#7b3bff", "#ff4fd8", "#2f7bff"]) }
         };
       }
@@ -472,11 +555,12 @@
         S.p.boost = tankSize();
         banner("WAVE " + S.wave + " CLEAR", "+" + bonus + " · BOOST REFILLED", "#2bd96b", 2.2);
         SFX.power();
-        if (S.wave % WAVES.upgradeEvery === 0) offerUpgrade();
+        if (S.wave % WAVES.upgradeEvery === 0) S.upgOwed = (S.upgOwed || 0) + 1;
+        if (S.upgOwed) offerUpgrade();             // (SPATIAL SHIFT can owe more than one)
       }
       function offerUpgrade() {
         const open = Object.keys(UPGRADES).filter((k) => (k === "gun" ? S.perm.gun - 1 : S.perm[k]) < UPGRADES[k].max);
-        if (!open.length) return;
+        if (!open.length) { S.upgOwed = 0; return; }
         const choices = [];
         while (choices.length < Math.min(3, open.length)) { const k = pick(open); if (!choices.includes(k)) choices.push(k); }
         const cards = choices.map((k) => {
@@ -484,7 +568,11 @@
           return Object.assign({ id: k, level: lv, max: UPGRADES[k].max }, UPGRADES[k]);
         });
         S.state = "choose"; keys.boost = false; ptr.on = false;
-        const done = (id) => { applyUpgrade(id || choices[0]); S.state = "break"; S.stateT = 1.2; last = performance.now(); };
+        const done = (id) => {
+          applyUpgrade(id || choices[0]); S.upgOwed = Math.max(0, (S.upgOwed || 1) - 1); last = performance.now();
+          if (S.upgOwed > 0) { offerUpgrade(); return; }   // another one owed: pick again
+          S.state = "break"; S.stateT = 1.2;
+        };
         if (api.choose) api.choose({ title: "UPGRADE!", sub: "WAVE " + S.wave + " CLEAR · PICK ONE · YOU KEEP IT ALL GAME", cards }).then(done);
         else done(pick(choices));
       }
@@ -510,7 +598,7 @@
       // ---------- Player ----------
       function hurt(fromX) {
         const p = S.p;
-        if (p.inv > 0 || S.tmp.shield > 0 || p.dead) return;
+        if (p.inv > 0 || S.tmp.shield > 0 || p.dead || (RP && S.rp.on && S.rp.t < S.rp.resumeAt + RP.freezeTime) || (CHN && S.ch.on)) return;
         p.hp--; p.inv = 1.3; p.flash = 0.2; S.flash = 0.22; S.flashC = "#ff3b3b"; SFX.hurt(); haptic("hit");
         shake(0.45, (p.x - (fromX ?? p.x)) * 0.08, 6);
         boom(p.x, p.y, ["#ff3b3b", "#ffd23f", "#fff"], 14, 220);
@@ -573,6 +661,7 @@
         if (KEYMAP[k]) keys[KEYMAP[k]] = on;
         if (k === "shift") keys.boost = on;
         if (HV && on && !e.repeat) { if (k === "1") activateCharm(); if (k === "2") startRods(); if (k === "3") startFreedom(); }
+        if (RP && on && !e.repeat) { if (k === "1") toggleRapture(); if (k === "2") startShift(); if (k === "3") chainPress(); }
         if (on && !e.repeat && k === "1") activateAbility();
         if (on && !e.repeat && k === "2") startBarrage();
         if (on && !e.repeat && k === "3") startTear();
@@ -590,11 +679,23 @@
       // ---------- Update ----------
       function update(realDt) {
         if (S.slow > 0) S.slow -= realDt;
-        const dt = realDt * (S.slow > 0 ? 0.3 : 1);
+        const RS = RP && S.rp.on ? raptureClock() : 1;     // SPACE RAPTURE: 1 = normal time, 0 = time stopped
+        const dt = realDt * (S.slow > 0 ? 0.3 : 1) * RS * (CHN && S.ch.on ? S.ch.slow : 1);   // (CHAIN RAPTURE's timing bar slows time)
+        const pdt = RS < 1 ? realDt * 0.6 : dt;            // sparks and rings keep moving (slowly) while time is stopped
         const p = S.p, cam = S.cam;
         // camera shake: smooth random wobble whose size depends on "trauma" (built up by hits and explosions)
         cam.trauma = Math.max(0, cam.trauma - realDt * CAMERA.recover);
         cam.extra = HV && S.hv.frT >= 0 ? CAMERA.freedomIntensity - 1 : Math.max(0, (cam.extra || 0) - realDt * 2);   // FREEDOM: everything shakes harder
+        if (CHN && S.ch.quake > 0) {                         // CHAIN RAPTURE explosion
+          S.ch.quake = Math.max(0, S.ch.quake - realDt / CAMERA.chainBlastTime);
+          cam.extra = Math.max(cam.extra, (CAMERA.chainBlastIntensity - 1) * Math.min(1, S.ch.quake * 1.6));
+          cam.trauma = Math.max(cam.trauma, Math.sqrt(S.ch.quake));
+        }
+        if (RP && S.rp.quake > 0) {                         // SPACE RAPTURE ending: the most violent shake in the game
+          S.rp.quake = Math.max(0, S.rp.quake - realDt / CAMERA.raptureEndTime);
+          cam.extra = Math.max(cam.extra, (CAMERA.raptureEndIntensity - 1) * Math.min(1, S.rp.quake * 1.6));
+          cam.trauma = Math.max(cam.trauma, Math.sqrt(S.rp.quake));
+        }
         const kd = Math.pow(0.004, realDt); cam.kx *= kd; cam.ky *= kd;
         const N = cam.n; N.t -= realDt;
         if (N.t <= 0) { N.t = 1 / Math.max(1, CAMERA.shakeSpeed); N.tx = rnd(-1, 1); N.ty = rnd(-1, 1); N.tr = rnd(-1, 1); }
@@ -602,23 +703,33 @@
         N.x += (N.tx - N.x) * nf; N.y += (N.ty - N.y) * nf; N.r += (N.tr - N.r) * nf;
         S.flash = Math.max(0, S.flash - realDt); S.killBuzz -= realDt;
         const scroll = p.boosting ? 1.8 : 1;
-        layers.forEach((l) => l.forEach((s) => { s.y += s.sp * 170 * scroll * dt; if (s.y > H) { s.y = -2; s.x = rnd(-60, W + 60); } }));
+        layers.forEach((l) => l.forEach((s) => {
+          s.y += s.sp * 170 * scroll * dt;
+          if (RS < 1 && s.fx !== undefined) {   // stars float when time stops (wrapping round the edges)
+            s.x += s.fx * (1 - RS) * realDt; s.y += s.fy * (1 - RS) * realDt;
+            if (s.y < -4) s.y = H; if (s.x < -60) s.x = W + 60; else if (s.x > W + 60) s.x = -60;
+          }
+          if (s.y > H) { s.y = -2; s.x = rnd(-60, W + 60); }
+        }));
         nebulas.forEach((n) => { n.y += 18 * scroll * dt; if (n.y - n.r > H) { n.y = -n.r - rnd(0, 400); n.x = rnd(0, W); } });
         S.planet.y += 14 * dt; if (S.planet.y - S.planet.r > H) S.planet = { x: rnd(80, W - 80), y: -S.planet.r - 300, r: rnd(60, 110), c: pick(["#7b3bff", "#ff4fd8", "#2f7bff", "#2bd96b"]) };
-        S.parts.forEach((q) => { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.97; q.vy *= 0.97; q.life -= dt; });
+        S.parts.forEach((q) => { q.x += q.vx * pdt; q.y += q.vy * pdt; q.vx *= 0.97; q.vy *= 0.97; q.life -= pdt; });
         prune(S.parts, (q) => q.life > 0 || (spareParts.push(q), false));
-        S.rings.forEach((r) => { r.life -= dt; r.r += (r.max - r.r) * Math.min(1, dt * 10); });
+        S.rings.forEach((r) => { r.life -= pdt; r.r += (r.max - r.r) * Math.min(1, pdt * 10); });
         prune(S.rings, (r) => r.life > 0);
         S.lines.forEach((l) => { l.y += 1400 * dt; l.life -= dt; });
         prune(S.lines, (l) => l.life > 0);
-        S.texts.forEach((t) => { t.y -= 36 * dt; t.life -= dt; });
+        S.texts.forEach((t) => { t.y -= 36 * pdt; t.life -= pdt; });
         prune(S.texts, (t) => t.life > 0);
         if (S.banner) { S.banner.t += realDt; if (S.banner.t > S.banner.time) S.banner = null; }
         S.comboT -= dt; if (S.comboT <= 0) S.combo = 0;
         if (S.state === "choose") return;                  // waiting for an upgrade to be picked
+        if (CHN) updateChain(realDt);
+        if (RP && S.rp.on) { updateRapture(realDt); if (RS === 0) return; }   // time stopped: only the rapture moves
 
         // ---- moving the ship (smooth acceleration, BOOST = faster) ----
-        if (!p.dead) {
+        const asCrack = CHN && S.ch.on;                    // CHAIN RAPTURE: the ship is a crack in space, not flying
+        if (!p.dead && !asCrack) {
           let tx = 0, ty = 0;
           const mx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0), my = (keys.d ? 1 : 0) - (keys.u ? 1 : 0);
           // phone joystick: screen directions turned to match the playfield
@@ -655,7 +766,7 @@
         p.inv = Math.max(0, p.inv - dt); p.flash = Math.max(0, p.flash - dt);
         for (const k in S.tmp) S.tmp[k] = Math.max(0, S.tmp[k] - dt);
 
-        if (!p.dead) { p.fire -= dt; if (p.fire <= 0) { shoot(); p.fire = fireGap(); } }
+        if (!p.dead) { if (!asCrack) { p.fire -= dt; if (p.fire <= 0) { shoot(); p.fire = fireGap(); } } }
         else { p.dead += dt; if (p.dead > 1.8 && !S.over) { S.over = true; running = false; api.gameOver(S.score, "REACHED WAVE " + S.wave); } }
 
         // waves
@@ -705,11 +816,13 @@
             const B = e.boss;
             if (B && !B.dying && S.bosses.includes(B)) {
               e.ang += 1.1 * dt;
+              if (e.rad !== B.r + B.ring) e.rad += (B.r + B.ring - e.rad) * Math.min(1, dt * 1.5);   // drifted off (Space Rapture): ease back into orbit
               e.x = B.x + Math.cos(e.ang) * e.rad; e.y = B.y + Math.sin(e.ang) * e.rad * 0.65;
               e.fire -= dt * fireMul;
               if (e.fire <= 0 && B.y > 80) { const [vx, vy] = aimAt(e.x, e.y, 230 + S.wave * 3); ebullet(e.x, e.y, vx, vy, "#ff4fd8"); e.fire = rnd(2.2, 3.6); }
             } else { if (!e.vx) [e.vx, e.dvy] = aimAt(e.x, e.y, 380); e.x += e.vx * dt; e.y += e.dvy * dt; }   // boss gone: they dive at you
           }
+          if (CHN && (e.kvx || e.kvy || e.rotV)) knock(e, dt);   // thrown back by CHAIN RAPTURE's shockwave
           if (e.y > H + 70 || e.x < -120 || e.x > W + 120) e.gone = true;
         }
 
@@ -752,6 +865,7 @@
 
         updateAbility(dt);
         if (HV) updateHeaven(dt);
+        if (RP) raptureIdle(dt);
 
         // ---- collisions: your bullets ----
         for (const b of S.bullets) {
@@ -783,7 +897,7 @@
             else if (dd < 10 * 10) { b.gone = true; hurt(b.x); }
           }
           for (const e of S.enemies) {
-            if (e.grabbed) continue;
+            if (e.grabbed || (CHN && S.ch.on)) continue;   // CHAIN RAPTURE: the ship passes through (the chain does the damage)
             if (d2(e, p) < (e.r + 14) ** 2) {
               if (S.tmp.shield > 0) { e.gone = true; kill(e); }
               else if (p.inv <= 0) { hurt(e.x); e.hp -= 3; if (e.hp <= 0) { e.gone = true; kill(e); } }
@@ -1944,6 +2058,1089 @@
         txt("3 FREEDOM" + (V.frT >= 0 ? "!" : V.usedFr && V.on > 0 ? " USED" : ""), x + 140 - 14, y + 48, col(V.frT >= 0, V.usedFr ? 1 : 0), 7);
       }
 
+      // ╔═════════════════════ SPACE RAPTURE (Varun) ═════════════════════╗
+      // Press 1: time grinds to a halt, three bone cracks split space open (the cracks snap in on each crack in the sound),
+      // then the cero plays and a black hole bursts out of your ship. Everything floats; enemies inside the cracks
+      // shatter on the heartbeats. It stays like that until you press 1 again: the black hole collapses, pops, time restarts.
+      const HOLE_R = RP ? ABILITIES.heavenly.charm.auraRadius * Math.sqrt(RP.holeArea) * RP.holeSize : 0;   // black hole radius
+      const HB = RP ? RP.heartbeat : null;
+      // the crack moments inside bones-crack.mp3 (seconds after the sound starts, after its 0.3 s skip) and how hard each one is
+      const BONE_SNAPS = [[0.10, 8], [0.40, 4], [0.50, 10], [0.60, 8], [0.95, 16], [1.25, 24], [1.45, 4]];
+      const C_RAPT = ["#ffffff", "#d9c2ff", "#b18cff", "#ffe7a3"], C_RGOLD = ["#ffffff", "#ffe7a3", "#ffd23f", "#b18cff"];
+      // the accretion disc is drawn as a glowing ring all round the black zone (a flat screen can't show the 3D disc)
+      const DISC_OUT = 2.4, INNER_OUT = 1.75;      // outer edge of the slow outer ring and the fast inner ring (× hole radius)
+      const easeBack = (x) => { x = clamp(x, 0, 1) - 1; return 1 + 2.7 * x * x * x + 1.7 * x * x; };
+      const wrapAng = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+      // the smallest circle around (ox, oy) that covers `share` of the playfield
+      function coverRadius(ox, oy, share) {
+        const d = [];
+        for (let y = 10; y < H; y += 20) for (let x = 10; x < W; x += 20) d.push(Math.hypot(x - ox, y - oy));
+        d.sort((a, b) => a - b);
+        return d[Math.floor(share * (d.length - 1))];
+      }
+      // a canvas drawn at a lower resolution (k) for soft glows; you draw into it in full-size units
+      function softImage(w, h, k, fn) { return makeImage(w * k, h * k, (g) => { g.scale(k, k); fn(g); }); }
+
+      // The crack web: radial cracks out of the ship, rings joining them, branches, hairlines, glass panes, loose fragments.
+      // Drawn ONCE into two images (dark gaps + light), then only revealed / faded each frame. No shadowBlur (slow on phones):
+      // the glow is several wide, faint strokes under the bright core.
+      function genCracks(ox, oy, R) {
+        const N = 18 + Math.floor(rnd(0, 5)), rad = [], chords = [], branches = [], hair = [], nodes = [], panes = [], frags = [];
+        const dist = (pt) => Math.hypot(pt[0] - ox, pt[1] - oy);
+        for (let i = 0; i < N; i++) {
+          const base = ((i + rnd(-0.3, 0.3)) / N) * Math.PI * 2, len = R * rnd(0.85, 1.2) * (Math.random() < 0.3 ? 1.35 : 1);
+          const pts = [[ox + Math.cos(base) * 8, oy + Math.sin(base) * 8]];
+          let a = base, r = 8;
+          while (r < len) {                           // long straight runs with sharp kinks, like broken glass
+            r += rnd(30, 72); a += (Math.random() < 0.22 ? rnd(-0.28, 0.28) : rnd(-0.07, 0.07)) + (base - a) * 0.45;
+            pts.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r]);
+          }
+          rad.push({ pts, w: rnd(1.1, 2.4) });
+        }
+        const at = (rd, r) => {                      // the point on a radial crack at distance r from the centre
+          for (let j = 1; j < rd.pts.length; j++) {
+            const a = rd.pts[j - 1], b = rd.pts[j], d0 = dist(a), d1 = dist(b);
+            if (d1 >= r) { const k = clamp((r - d0) / Math.max(0.001, d1 - d0), 0, 1); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; }
+          }
+          return null;
+        };
+        const RINGS = [0.06, 0.12, 0.19, 0.27, 0.36, 0.46, 0.58, 0.71, 0.86], web = RINGS.map(() => []);
+        RINGS.forEach((f, k) => {
+          for (let i = 0; i < N; i++) {
+            if (Math.random() > (k < 3 ? 0.9 : k < 6 ? 0.65 : 0.45)) continue;
+            const rr = R * f, A = at(rad[i], rr * rnd(0.92, 1.08)), B = at(rad[(i + 1) % N], rr * rnd(0.92, 1.08));
+            if (!A || !B) continue;
+            const pts = [A], bow = rnd(-0.04, 0.07), mids = Math.random() < 0.5 ? 1 : 2;
+            for (let m = 1; m <= mids; m++) {
+              const t = m / (mids + 1), x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t, d = Math.hypot(x - ox, y - oy) || 1;
+              const push = Math.sin(t * Math.PI) * bow * rr;
+              pts.push([x + ((x - ox) / d) * push + rnd(-2, 2), y + ((y - oy) / d) * push + rnd(-2, 2)]);
+            }
+            pts.push(B);
+            const c = { pts, w: rnd(0.7, 1.5), dA: dist(A), dB: dist(B) };
+            chords.push(c); web[k][i] = c; nodes.push(A, B);
+          }
+        });
+        for (let k = 0; k < RINGS.length - 1; k++) for (let i = 0; i < N; i++) {     // panes of broken glass between two rings
+          const c0 = web[k][i], c1 = web[k + 1][i];
+          if (!c0 || !c1 || Math.random() < 0.2) continue;
+          const sideB = rad[(i + 1) % N].pts.filter((q) => dist(q) > c0.dB && dist(q) < c1.dB);
+          const sideA = rad[i].pts.filter((q) => dist(q) > c0.dA && dist(q) < c1.dA).reverse();
+          panes.push({ pts: [...c0.pts, ...sideB, ...c1.pts.slice().reverse(), ...sideA], style: pick(["glass", "glass", "gold", "dark", "violet", "glass"]) });
+        }
+        const grow = (s, a0, len, w, list) => {      // a straight-ish crack from point s
+          const pts = [s]; let a = a0;
+          for (let r = 0; r < len;) { r += rnd(22, 55); a += rnd(-0.1, 0.1); pts.push([s[0] + Math.cos(a) * r, s[1] + Math.sin(a) * r]); }
+          const b = { pts, w }; list.push(b); return b;
+        };
+        rad.forEach((rd) => {                         // side branches (some with their own branch)
+          const nb = 2 + Math.floor(rnd(0, 3));
+          for (let b = 0; b < nb; b++) {
+            const j = Math.floor(rnd(1, Math.max(2, rd.pts.length - 1))), s = rd.pts[j], p0 = rd.pts[j - 1]; if (!s || !p0) continue;
+            const a0 = Math.atan2(s[1] - p0[1], s[0] - p0[0]) + (Math.random() < 0.5 ? -1 : 1) * rnd(0.35, 0.95);
+            const br = grow(s, a0, rnd(30, 150), rnd(0.5, 1.1), branches); nodes.push(s);
+            if (br.pts.length > 2 && Math.random() < 0.5) { const m = br.pts[1]; grow(m, a0 + (Math.random() < 0.5 ? -1 : 1) * rnd(0.4, 1), rnd(20, 70), rnd(0.4, 0.7), branches); nodes.push(m); }
+          }
+        });
+        const major = [...rad, ...chords, ...branches];
+        const randPt = () => {                       // a random point on a random crack (inside the cracked area)
+          for (let n = 0; n < 6; n++) {
+            const l = pick(major), j = Math.floor(rnd(1, l.pts.length)), a = l.pts[j - 1], b = l.pts[j], t = Math.random();
+            const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            if (dist(q) < R * 1.05) return q;
+          }
+          return null;
+        };
+        for (let i = 0; i < 150; i++) {              // fine hairline cracks
+          const s = randPt(); if (!s) continue;
+          const pts = [s]; let a = rnd(0, Math.PI * 2), x = s[0], y = s[1];
+          for (let m = 0, n = 2 + Math.floor(rnd(0, 2)); m < n; m++) { const l = rnd(8, 24); a += rnd(-0.5, 0.5); x += Math.cos(a) * l; y += Math.sin(a) * l; pts.push([x, y]); }
+          hair.push({ pts, w: rnd(0.35, 0.65), gold: Math.random() < 0.3 });
+        }
+        for (let i = 0; i < 80; i++) {               // loose fragments of glass near the cracks
+          const s = randPt(); if (!s) continue;
+          const c = [s[0] + rnd(-12, 12), s[1] + rnd(-12, 12)], z = rnd(3, 9), a = rnd(0, 6.3);
+          frags.push([0, 1, 2].map((m) => [c[0] + Math.cos(a + m * 2.1 + rnd(-0.4, 0.4)) * z, c[1] + Math.sin(a + m * 2.1 + rnd(-0.4, 0.4)) * z]));
+        }
+        // the pieces the whole web breaks into when the rapture ends: every cell between two radial cracks and two rings
+        const atX = (rd, r) => {                     // like at(), but carries on straight past the end of the crack
+          const q = at(rd, r); if (q) return q;
+          const a = rd.pts[rd.pts.length - 2], b = rd.pts[rd.pts.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = r - dist(b);
+          return [b[0] + ((b[0] - a[0]) / l) * d, b[1] + ((b[1] - a[1]) / l) * d];
+        };
+        const CELL_R = [0.03, 0.1, 0.18, 0.27, 0.37, 0.48, 0.6, 0.73, 0.87, 1.02, 1.25], cells = [];
+        for (let k = 0; k < CELL_R.length - 1; k++) for (let i = 0; i < N; i++) {
+          const r0 = R * CELL_R[k], r1 = R * CELL_R[k + 1], ra = rad[i], rb = rad[(i + 1) % N];
+          const between = (rd) => rd.pts.filter((q) => dist(q) > r0 && dist(q) < r1);
+          cells.push([atX(ra, r0), atX(rb, r0), ...between(rb), atX(rb, r1), atX(ra, r1), ...between(ra).reverse()]);
+        }
+        const path = (g, pts) => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); };
+        const strokeAll = (g, list, width, style) => { g.strokeStyle = style; list.forEach((l) => { g.lineWidth = width(l); path(g, l.pts); g.stroke(); }); };
+        const box = (pts) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pts.forEach((q) => { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }); return [x0, y0, x1, y1]; };
+        // 1) under the enemies: the void showing through (dark), tinted glass panes, black gaps
+        const low = makeImage(W, H, (g) => {
+          g.lineJoin = g.lineCap = "round";
+          const dk = g.createRadialGradient(ox, oy, 0, ox, oy, R * 1.08);
+          dk.addColorStop(0, "rgba(3,0,10,.62)"); dk.addColorStop(0.7, "rgba(8,0,22,.42)"); dk.addColorStop(1, "rgba(8,0,22,0)");
+          g.fillStyle = dk; g.fillRect(0, 0, W, H);
+          panes.forEach((pn) => {
+            const [x0, y0, x1, y1] = box(pn.pts);
+            if (pn.style === "glass" || pn.style === "gold") {
+              const lg = g.createLinearGradient(x0, y0, x1, y1), gold = pn.style === "gold";
+              lg.addColorStop(0, gold ? "rgba(255,220,140,.2)" : "rgba(225,205,255,.2)"); lg.addColorStop(0.5, "rgba(160,110,255,.06)"); lg.addColorStop(1, gold ? "rgba(255,200,90,.16)" : "rgba(255,230,170,.12)");
+              g.fillStyle = lg;
+            } else g.fillStyle = pn.style === "dark" ? "rgba(0,0,0,.5)" : "rgba(110,40,210,.2)";
+            path(g, pn.pts); g.closePath(); g.fill();
+          });
+          g.fillStyle = "rgba(0,0,0,.55)"; frags.forEach((f) => { path(g, f); g.closePath(); g.fill(); });
+          strokeAll(g, major, (l) => l.w * 2.6 + 1.5, "rgba(0,0,0,.85)");
+          strokeAll(g, hair, () => 1.4, "rgba(0,0,0,.6)");
+        });
+        // 2) added as light: purple energy clouds, a warm yellow glow, layered glowing cracks, sheen on the glass, sparkles
+        const glow = makeImage(W, H, (g) => {
+          g.lineJoin = g.lineCap = "round";
+          const puff = (q, r, c, a) => { const rg = g.createRadialGradient(q[0], q[1], 0, q[0], q[1], r); rg.addColorStop(0, `rgba(${c},${a})`); rg.addColorStop(1, `rgba(${c},0)`); g.fillStyle = rg; g.fillRect(q[0] - r, q[1] - r, r * 2, r * 2); };
+          rad.forEach((rd) => rd.pts.forEach((q) => {
+            if (Math.random() < 0.35) return;
+            const k = dist(q) / R, r = rnd(20, 64) * (1 - Math.min(0.6, k * 0.5));
+            puff(q, r, pick(["123,59,255", "150,70,255", "100,40,230"]), rnd(0.1, 0.2).toFixed(2));
+            if (k < 0.45 && Math.random() < 0.6) puff(q, r * 0.7, "255,205,110", (0.13 * (1 - k)).toFixed(2));   // warm light near the core
+          }));
+          strokeAll(g, major, (l) => l.w * 9, "rgba(110,50,255,.05)");
+          strokeAll(g, major, (l) => l.w * 5, "rgba(140,80,255,.1)");
+          strokeAll(g, major, (l) => l.w * 4.2, "rgba(255,200,100,.12)");          // yellowish glow on every crack
+          strokeAll(g, major, (l) => l.w * 2.2, "rgba(255,214,130,.2)");
+          strokeAll(g, major, (l) => l.w * 2.4, "rgba(170,130,255,.3)");
+          g.strokeStyle = "rgba(255,206,110,.5)";                                   // stronger gold where the light is strongest
+          major.forEach((l) => { const inner = l.pts.filter((q) => dist(q) < R * 0.55); if (inner.length > 1) { g.lineWidth = l.w * 1.8; path(g, inner); g.stroke(); } });
+          strokeAll(g, major, (l) => l.w * 1.1, "rgba(240,225,255,.72)");
+          strokeAll(g, major, (l) => l.w * 0.5, "#ffffff");
+          hair.forEach((l) => { g.lineWidth = 1.6; g.strokeStyle = l.gold ? "rgba(255,210,120,.22)" : "rgba(170,120,255,.2)"; path(g, l.pts); g.stroke(); });
+          hair.forEach((l) => { g.lineWidth = l.w; g.strokeStyle = l.gold ? "rgba(255,236,190,.85)" : "rgba(230,215,255,.8)"; path(g, l.pts); g.stroke(); });
+          panes.forEach((pn) => {                      // a streak of shine across the glass, and one lit edge
+            if (pn.style !== "glass" && pn.style !== "gold") return;
+            const [x0, y0, x1, y1] = box(pn.pts), sh = g.createLinearGradient(x0, y0, x1, y1), m = rnd(0.3, 0.7);
+            sh.addColorStop(0, "rgba(255,255,255,0)"); sh.addColorStop(m - 0.06, "rgba(255,255,255,0)"); sh.addColorStop(m, pn.style === "gold" ? "rgba(255,230,160,.2)" : "rgba(255,255,255,.16)");
+            sh.addColorStop(m + 0.06, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(255,255,255,0)");
+            g.fillStyle = sh; path(g, pn.pts); g.closePath(); g.fill();
+            g.strokeStyle = "rgba(255,255,255,.3)"; g.lineWidth = 1.2; path(g, pn.pts.slice(0, Math.ceil(pn.pts.length / 2))); g.stroke();
+          });
+          frags.forEach((f) => { g.fillStyle = "rgba(200,170,255,.14)"; path(g, f); g.closePath(); g.fill(); g.strokeStyle = "rgba(255,245,230,.65)"; g.lineWidth = 0.8; g.stroke(); });
+          nodes.forEach((q) => {                       // sparkles where cracks meet
+            if (Math.random() < 0.45) return;
+            const near = dist(q) < R * 0.5, s = rnd(4, 12) * (near ? 1.35 : 1);
+            const rg = g.createRadialGradient(q[0], q[1], 0, q[0], q[1], s);
+            rg.addColorStop(0, "rgba(255,255,255,.95)"); rg.addColorStop(0.3, near ? "rgba(255,220,150,.6)" : "rgba(210,180,255,.55)"); rg.addColorStop(1, "rgba(123,59,255,0)");
+            g.fillStyle = rg; g.fillRect(q[0] - s, q[1] - s, s * 2, s * 2);
+            g.strokeStyle = "rgba(255,250,235,.8)"; g.lineWidth = 1; g.beginPath();
+            g.moveTo(q[0] - s * 1.5, q[1]); g.lineTo(q[0] + s * 1.5, q[1]); g.moveTo(q[0], q[1] - s * 1.5); g.lineTo(q[0], q[1] + s * 1.5); g.stroke();
+            if (s > 11 && Math.random() < 0.35) {    // a soft lens flare on the brightest joints
+              const lg = g.createLinearGradient(q[0] - s * 3, q[1], q[0] + s * 3, q[1]);
+              lg.addColorStop(0, "rgba(255,214,130,0)"); lg.addColorStop(0.5, "rgba(255,226,160,.5)"); lg.addColorStop(1, "rgba(255,214,130,0)");
+              g.strokeStyle = lg; g.lineWidth = 1.5; g.beginPath(); g.moveTo(q[0] - s * 3, q[1]); g.lineTo(q[0] + s * 3, q[1]); g.stroke();
+            }
+          });
+        });
+        // points that twinkle every frame (picked from the crack joints)
+        const glints = [];
+        for (let i = 0; i < RP.glints && nodes.length; i++) { const q = pick(nodes); glints.push({ x: q[0], y: q[1], d: dist(q), s: rnd(0.5, 1.2), ph: rnd(0, 6.3), sp: rnd(2, 5) }); }
+        return { low, glow, rad, at, glints, cells, built: [] };
+      }
+      // small ready-made pictures (the big soft ones at reduced resolution: less memory, same look)
+      let rpImgs = null, rpVig = null;
+      function raptureImages() {
+        if (rpImgs) return rpImgs;
+        const Rh = HOLE_R, D = Rh * 3.1, Di = Rh * 2.1, HALO = Rh * 2.6;
+        const disk = (outer, inner, streaks, cols, k) => softImage(outer * 2, outer * 2, k, (g) => {
+          const c = outer, rg = g.createRadialGradient(c, c, inner * 0.95, c, c, outer);
+          rg.addColorStop(0, "rgba(255,255,255,0)"); rg.addColorStop(0.04, "rgba(255,252,235,1)"); rg.addColorStop(0.18, "rgba(255,214,120,.9)");
+          rg.addColorStop(0.45, "rgba(205,140,255,.55)"); rg.addColorStop(0.75, "rgba(123,59,255,.22)"); rg.addColorStop(1, "rgba(80,20,200,0)");
+          g.fillStyle = rg; g.beginPath(); g.arc(c, c, outer, 0, Math.PI * 2); g.arc(c, c, inner * 0.95, 0, Math.PI * 2, true); g.fill();
+          g.globalCompositeOperation = "lighter"; g.lineCap = "round";
+          for (let i = 0; i < streaks; i++) {          // swirling strands
+            const r = rnd(inner * 1.02, outer * 0.95), a = rnd(0, Math.PI * 2), q = (r - inner) / (outer - inner);
+            g.strokeStyle = pick(cols); g.globalAlpha = rnd(0.12, 0.5) * (1 - q * 0.7); g.lineWidth = rnd(1, 3.4);
+            g.beginPath(); g.arc(c, c, r, a, a + rnd(0.25, 1.5)); g.stroke();
+          }
+        });
+        const glowDot = (r, k, stops) => softImage(r * 2, r * 2, k, (g) => { const rg = g.createRadialGradient(r, r, 0, r, r, r); stops.forEach(([o, c]) => rg.addColorStop(o, c)); g.fillStyle = rg; g.fillRect(0, 0, r * 2, r * 2); });
+        rpImgs = {
+          D, Di, HALO, HOLE: Rh * 1.12, RING: Rh * 1.4,
+          disk: disk(D, Rh * 1.12, 300, ["#ffffff", "#ffe7a3", "#ffd23f", "#d9c2ff", "#b18cff", "#7b3bff"], 0.6),
+          inner: disk(Di, Rh * 1.08, 200, ["#ffffff", "#fff3c4", "#ffd23f", "#ffffff"], 0.7),
+          halo: glowDot(HALO, 0.25, [[0, "rgba(200,150,255,.42)"], [0.3, "rgba(150,80,255,.24)"], [0.65, "rgba(110,40,230,.08)"], [1, "rgba(80,20,200,0)"]]),
+          hole: glowDot(Rh * 1.12, 0.5, [[0, "rgba(0,0,0,1)"], [0.86, "rgba(0,0,0,1)"], [0.93, "rgba(4,0,12,.85)"], [1, "rgba(10,0,30,0)"]]),
+          ring: softImage(Rh * 2.8, Rh * 2.8, 0.75, (g) => {   // the photon ring: gold-white light hugging the black disc
+            const c = Rh * 1.4, arc = (r, w, col) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); };
+            arc(Rh * 1.06, 22, "rgba(255,200,90,.08)"); arc(Rh * 1.05, 12, "rgba(255,210,110,.18)"); arc(Rh * 1.04, 6, "rgba(255,220,140,.75)");
+            arc(Rh * 1.015, 2.2, "#ffffff"); arc(Rh * 1.17, 3, "rgba(190,140,255,.4)");
+          }),
+          spark: glowDot(16, 1, [[0, "rgba(255,255,255,1)"], [0.3, "rgba(255,230,170,.8)"], [1, "rgba(180,120,255,0)"]]),
+          star: makeImage(48, 48, (g) => {             // a twinkle: soft dot + 4-point flare
+            const rg = g.createRadialGradient(24, 24, 0, 24, 24, 12); rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(0.35, "rgba(255,225,160,.6)"); rg.addColorStop(1, "rgba(180,120,255,0)");
+            g.fillStyle = rg; g.fillRect(0, 0, 48, 48);
+            const ray = (x0, y0, x1, y1) => { const lg = g.createLinearGradient(x0, y0, x1, y1); lg.addColorStop(0, "rgba(255,240,210,0)"); lg.addColorStop(0.5, "rgba(255,250,240,.95)"); lg.addColorStop(1, "rgba(255,240,210,0)"); g.strokeStyle = lg; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+            ray(0, 24, 48, 24); ray(24, 4, 24, 44);
+          }),
+          crack: makeImage(72, 72, (g) => {             // cracks across an enemy
+            g.lineCap = "round";
+            for (let i = 0; i < 6; i++) {
+              let a = (i / 6) * Math.PI * 2 + rnd(-0.3, 0.3), x = 36, y = 36; g.beginPath(); g.moveTo(x, y);
+              for (let r = 0; r < 34;) { r += rnd(6, 12); a += rnd(-0.25, 0.25); x = 36 + Math.cos(a) * r; y = 36 + Math.sin(a) * r; g.lineTo(x, y); }
+              g.strokeStyle = "rgba(160,110,255,.35)"; g.lineWidth = 5; g.stroke();
+              g.strokeStyle = "rgba(255,214,130,.6)"; g.lineWidth = 2.4; g.stroke(); g.strokeStyle = "#ffffff"; g.lineWidth = 0.9; g.stroke();
+            }
+          }),
+          shards: Array.from({ length: 8 }, () => makeImage(30, 30, (g) => {   // pieces of broken space
+            const n = Math.random() < 0.6 ? 3 : 4, pts = [];
+            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd(-0.5, 0.5), r = rnd(7, 14); pts.push([15 + Math.cos(a) * r, 15 + Math.sin(a) * r]); }
+            const lg = g.createLinearGradient(0, 0, 30, 30); lg.addColorStop(0, "rgba(235,220,255,.55)"); lg.addColorStop(0.5, "rgba(255,225,160,.3)"); lg.addColorStop(1, "rgba(100,45,210,.18)");
+            g.fillStyle = lg; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill();
+            g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 1; g.stroke();
+          }))
+        };
+        return rpImgs;
+      }
+
+      // ╔═══════ SPATIAL SHIFT (Varun, key 2): dive into the black hole and skip waves ═══════╗
+      const SHF = RP ? ABILITIES.spaceRapture.shift : null;
+      const isBossWave = (w) => w % WAVES.allBossesEvery === 0 || w % WAVES.bossEvery === 0;
+      // the most a wave can give: every enemy killed, the combo counting up from zero (as kill() does)
+      function groupsMaxScore(groups) {
+        let n = 0, pts = 0;
+        for (const g of groups) for (let i = 0; i < g.n; i++) { n++; pts += Math.round(ETYPE[g.type].score * Math.min(4, 1 + Math.floor(n / 5) * 0.5)); }
+        return pts;
+      }
+      // how many waves can be skipped right now (0 = can't), and why not
+      function shiftCheck() {
+        const R = S.rp;
+        if (!SHF || !R.on || R.shift || !R.burst || R.t < RP.minOn || R.collapseAt < Infinity || (CHN && S.ch.on) || paused || S.state === "choose") return { k: 0 };
+        if (S.bosses.length) return { k: 0, why: "NOT WITH A BOSS HERE" };
+        let k = 0; while (k < SHF.waves && !isBossWave(S.wave + k + 1)) k++;
+        return k ? { k } : { k: 0, why: "BOSS WAVE NEXT" };
+      }
+      function startShift() {
+        const R = S.rp, c = shiftCheck();
+        if (!c.k) { if (c.why) say(c.why, clamp(S.p.x - 100, 10, W - 240), S.p.y - 60, "#ff4fd8", 10); return; }
+        const N = S.wave, fight = S.state === "fight", credits = [];
+        let owed = 0;
+        for (let j = 1; j <= c.k; j++) {
+          let pts = groupsMaxScore(buildWave(N + j));
+          if (fight) { pts += WAVES.clearBonus * (N + j - 1); if (j === 1) pts += groupsMaxScore(S.queue); if ((N + j - 1) % WAVES.upgradeEvery === 0) owed++; }
+          else { pts += WAVES.clearBonus * (N + j); if ((N + j) % WAVES.upgradeEvery === 0) owed++; }
+          credits.push(pts);
+        }
+        if (fight) S.queue = [];                    // the rest of this wave is skipped too (its score is in the first tick)
+        S.upgOwed = (S.upgOwed || 0) + owed;
+        const t = R.t, sh = { at: t, k: c.k, credits, i: 0, from: N, label: "", sub: "", labelT: 0 };
+        sh.tick0 = t + SHF.diveTime + 0.35;
+        sh.closeAt = sh.tick0 + (c.k - 1) * SHF.tickGap + 0.9;
+        sh.endAt = sh.closeAt + SHF.closeTime;
+        sh.swells = [sh.closeAt + 0.7, sh.closeAt + 1.9];   // the cero's hits, backwards
+        sh.front = R.front;
+        R.shift = sh; R.collapseAt = R.resumeAt = sh.endAt;
+        const p = S.p; p.fvx = p.fvy = 0; p.spin = 6;
+        banner(SHF.name, "SKIPPING " + c.k + " WAVE" + (c.k > 1 ? "S" : ""), "#d9c2ff", 1.6);
+        S.flash = 0.25; S.flashC = "#b18cff"; shake(0.6); haptic("boss"); SFX.start();
+        ring(R.ox, R.oy, HOLE_R * 2.6, "#ffffff", 0.6);
+      }
+      function updateShift(dt, t) {
+        const R = S.rp, sh = R.shift, p = S.p, sT = t - sh.at, ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+        // the ship is pulled into the black hole, spinning and shrinking
+        if (t < sh.endAt) {
+          const k = Math.min(1, dt * 5);
+          p.x += (R.ox - p.x) * k; p.y += (R.oy - p.y) * k; p.sc = 1 - ease(sT / SHF.diveTime);
+        }
+        // inside: one tick per skipped wave, each paying out that wave's full score
+        while (sh.i < sh.k && t >= sh.tick0 + sh.i * SHF.tickGap) {
+          const pts = sh.credits[sh.i]; sh.i++;
+          S.wave = sh.from + sh.i; S.score += pts;
+          sh.label = "WAVE " + S.wave + " SKIPPED"; sh.sub = "+" + pts; sh.labelT = 0;
+          S.flash = Math.max(S.flash, 0.12); S.flashC = "#d9c2ff"; shake(0.35); haptic("hit"); SFX.power();
+        }
+        sh.labelT += dt;
+        // the black hole: swells as you go in, then closes (cero backwards) while the cracks heal
+        if (!sh.closing && t >= sh.closeAt) {
+          sh.closing = true;
+          if (R.humSnd) R.humSnd.stop(0.5);
+          const s = api.sound && api.sound("ceroReverse"); if (s && s.stop) R.revSnd = s;
+        }
+        while (sh.swells.length && t >= sh.swells[0]) { sh.swells.shift(); R.swell = 1; shake(0.5); haptic("hit"); }
+        if (t < sh.closeAt) R.hole = 1 + 0.7 * ease(sT / SHF.diveTime);
+        else {
+          const x = clamp((t - sh.closeAt) / SHF.closeTime, 0, 1);
+          R.hole = 1.7 * (1 - Math.pow(x, 1.6));
+          R.front = R.frontTo = sh.front * (1 - ease(x));   // the cracks pull back in (time running backwards)
+          R.spin -= dt * (2 + 9 * x);                         // the disc winds backwards, faster and faster
+          S.cam.trauma = Math.max(S.cam.trauma, 0.2 + 0.5 * x);
+        }
+        // the warp tunnel fades in once you're inside and out as the hole closes
+        R.tunnel = t < sh.closeAt ? clamp((sT - SHF.diveTime * 0.6) / (SHF.diveTime * 0.4), 0, 1) : clamp(1 - (t - sh.closeAt) / 0.5, 0, 1);
+      }
+      function shiftOut(t) {                       // the black hole snaps shut and spits you back out
+        const R = S.rp, p = S.p;
+        R.resumed = true; resumeAll();
+        for (const e of S.enemies) { e.hp = Math.min(e.hp, Math.max(1, Math.ceil(e.maxHp * SHF.leftHealth))); e.hit = 0.2; e.crk = 0; }
+        p.x = clamp(R.ox, BOUND.x0, BOUND.x1); p.y = clamp(R.oy, BOUND.y0, BOUND.y1); p.vx = p.vy = 0; p.rot = 0; p.sc = 0.01;
+        R.tunnel = 0; R.hole = 0;
+        S.flash = 0.55; S.flashC = "#ffffff"; shake(0.8); haptic("boss");
+        ring(p.x, p.y, 140, "#ffffff", 0.5); ring(p.x, p.y, 240, "#b18cff", 0.7);
+        boom(p.x, p.y, C_RGOLD, 40, 360, BIG);
+        if (api.duck) api.duck(false);
+        banner("BACK", "WAVE " + S.wave, "#d9c2ff", 1.4);
+      }
+
+      // key 1 / RAPTURE button: on, or off again
+      function toggleRapture() { if (S.rp.on) stopRapture(); else startRapture(); }
+      function startRapture() {
+        const p = S.p, old = S.rp;
+        if (!RP || old.on || old.cd > 0 || p.dead || S.state === "choose" || S.t === 0 || paused) return;
+        const ox = p.x, oy = p.y, R = coverRadius(ox, oy, RP.crackCover);
+        // every crack moment of the three bone sounds, in order, each pushing the cracks further out
+        const snaps = [];
+        RP.bones.forEach((b) => BONE_SNAPS.forEach(([dt, w]) => snaps.push({ t: b + dt, w })));
+        snaps.sort((a, b) => a.t - b.t);
+        const total = snaps.reduce((s, n) => s + n.w, 0); let sum = 0;
+        snaps.forEach((n) => { sum += n.w; n.front = R * 1.25 * Math.pow(sum / total, 0.8); });
+        snaps[snaps.length - 1].front = R * 2;     // the last one shows every crack tip (and lets drawing skip the clip)
+        S.rp = { on: true, cd: 0, padT: 0, t: 0, t0: performance.now(), scale: 1, ox, oy, dy: 0, R, front: 0, frontTo: 0, snaps, snapI: 0,
+                 bonesI: 0, cero: false, ceroSnd: null, humSnd: null, humAt: RP.humAt, burst: false, swellI: 0, frozen: false, resumed: false,
+                 collapseAt: Infinity, resumeAt: Infinity, collapsing: false, hole: 0, swell: 0, spin: 0,
+                 quake: 0, pieces: null, shift: null, tunnel: 0, beatNext: 0.45, lub: -9, pulse: 0, beatZoom: 0, dark: 0, glow: 0, shards: [], dust: [], dustAcc: 0, broken: 0, beats: 0, played: 0,
+                 cracks: genCracks(ox, oy, R) };
+        raptureImages();
+        layers.forEach((l, i) => l.forEach((s) => { const a = rnd(0, Math.PI * 2), v = RP.drift * rnd(0.3, 1) * (0.5 + i * 0.4); s.fx = Math.cos(a) * v; s.fy = Math.sin(a) * v; }));
+        keys.boost = false;
+        banner(RP.name, (api.isTouch ? "TAP RAPTURE" : "PRESS 1") + " AGAIN TO END IT", "#d9c2ff", 2.6);
+        if (api.duck) api.duck(true);
+        S.flash = 0.3; S.flashC = "#ffffff"; shake(0.5); haptic("boss");
+        ring(ox, oy, 110, "#b18cff", 0.6);
+      }
+      function stopRapture() {                      // switched off: the black hole collapses (no sooner than just after the burst)
+        const R = S.rp;
+        if (!RP || !R.on || R.collapseAt < Infinity || paused) return;
+        R.collapseAt = Math.max(R.t, RP.minOn); R.resumeAt = R.collapseAt + RP.collapseTime;
+        haptic("pick");
+      }
+      // the wall clock drives the rapture so it stays in time with the sounds even if frames are slow
+      function raptureClock() {
+        const R = S.rp;
+        if (!paused) R.t = (performance.now() - R.t0) / 1000;
+        const t = R.t, ft = RP.freezeTime;
+        R.scale = t < ft ? Math.pow(1 - t / ft, 2) : t < R.resumeAt ? 0 : t < R.resumeAt + ft ? Math.pow((t - R.resumeAt) / ft, 2) : 1;
+        return R.scale;
+      }
+      function rapturePause(on) {
+        const R = S.rp;
+        if (on) {
+          R.pausedAt = performance.now();
+          if (R.ceroSnd) R.ceroSnd.stop(0.1); if (R.humSnd) R.humSnd.stop(0.1); if (R.revSnd) R.revSnd.stop(0.1); R.ceroSnd = R.humSnd = R.revSnd = null;
+          if (api.stopSound) ["bonesCrack", "cero", "spaceHum", "ceroReverse"].forEach(api.stopSound);
+          R.humAt = Math.min(R.humAt, R.t);         // after the pause the space hum takes over straight away
+        } else if (R.pausedAt) { R.t0 += performance.now() - R.pausedAt; R.pausedAt = 0; }
+      }
+      function freezeAll() {
+        const f = (o, k, sk) => { const a = rnd(0, Math.PI * 2), v = RP.drift * rnd(0.35, 1.1) * k; o.fvx = Math.cos(a) * v; o.fvy = Math.sin(a) * v; o.spin = rnd(-1, 1) * RP.spin * sk; o.rot = o.rot || 0.0001; o.fx0 = o.x; };
+        S.enemies.forEach((e) => f(e, 1, 1)); S.bosses.forEach((B) => f(B, 0.3, 0.12)); S.items.forEach((it) => f(it, 0.6, 0));
+        for (const b of S.bullets) { b.fvx = b.vx * 0.012 + rnd(-5, 5); b.fvy = b.vy * 0.012 + rnd(-5, 5); }
+        for (const b of S.eb) { b.fvx = b.vx * 0.03 + rnd(-6, 6); b.fvy = b.vy * 0.03 + rnd(-6, 6); }
+        const p = S.p, a = rnd(0, Math.PI * 2);
+        p.fvx = Math.cos(a) * RP.shipDrift; p.fvy = Math.sin(a) * RP.shipDrift; p.spin = (Math.random() < 0.5 ? -1 : 1) * rnd(0.16, 0.3); p.rot = p.rot || 0;
+        p.vx = p.vy = 0; p.boosting = false;
+      }
+      function floatAll(dt, t) {
+        const k = Math.min(1, (t - RP.freezeTime) / 1.5) * dt;     // drifting starts gently
+        const mv = (o) => { o.x += (o.fvx || 0) * k; o.y += (o.fvy || 0) * k; if (o.spin) o.rot += o.spin * k; };
+        const keepIn = (o) => {                     // it can stay on for a long time: things bounce softly off the edges
+          if ((o.x < LANE.x0 + 20 && o.fvx < 0) || (o.x > LANE.x1 - 20 && o.fvx > 0)) o.fvx *= -1;
+          if ((o.y < 20 && o.fvy < 0) || (o.y > H - 40 && o.fvy > 0)) o.fvy *= -1;
+        };
+        for (const e of S.enemies) { mv(e); keepIn(e); if (CHN && (e.kvx || e.kvy || e.rotV)) knock(e, dt); }
+        for (const B of S.bosses) { mv(B); keepIn(B); }
+        for (const it of S.items) { mv(it); keepIn(it); }
+        S.bullets.forEach(mv); S.eb.forEach(mv);
+        const p = S.p;
+        p.x += p.fvx * k; p.y += p.fvy * k; p.rot += p.spin * k;
+        if (p.x < BOUND.x0 || p.x > BOUND.x1) p.fvx *= -1;
+        if (p.y < BOUND.y0 || p.y > BOUND.y1) p.fvy *= -1;
+        p.x = clamp(p.x, BOUND.x0, BOUND.x1); p.y = clamp(p.y, BOUND.y0, BOUND.y1);
+      }
+      function resumeAll() {                       // time starts again: enemies carry on from where they floated to
+        for (const e of S.enemies) {
+          const dx = e.x - (e.fx0 ?? e.x);
+          if (e.type === "weaver" || e.type === "gunner") e.bx += dx;
+          const B = e.boss;
+          if (e.type === "escort" && B && S.bosses.includes(B)) { const ry = (e.y - B.y) / 0.65; e.ang = Math.atan2(ry, e.x - B.x); e.rad = Math.hypot(e.x - B.x, ry); }
+          e.rot = wrapAng(e.rot || 0);
+        }
+        for (const B of S.bosses) { B.homeX += B.x - (B.homeX + Math.sin(B.t * 0.7) * B.amp); B.rot = wrapAng(B.rot || 0); }
+        const p = S.p; p.rot = wrapAng(p.rot || 0); p.inv = Math.max(p.inv, RP.freezeTime + 1.2);
+      }
+      function shatter(e) {
+        e.gone = true; S.rp.broken++;
+        kill(e, true);
+        boom(e.x, e.y, C_RAPT, 14, 180, SMALL);
+        addShards(e.x, e.y, 4, 90);
+      }
+      function addShards(x, y, n, sp) {
+        const L = S.rp.shards;
+        for (let i = 0; i < n && L.length < 140; i++) {
+          const a = rnd(0, Math.PI * 2), v = rnd(sp * 0.2, sp);
+          L.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: rnd(0, 6.3), spin: rnd(-3, 3), img: Math.floor(rnd(0, 8)), s: rnd(0.5, 1.2), life: rnd(2.5, 5), max: 5 });
+        }
+      }
+      // a cracked boss keeps losing health while the rapture is on, but never below RP.bossFloor (half)
+      function drainBoss(B, share, big) {
+        if (B.dying || !B.crk) return;
+        const d = Math.min(B.maxHp * share, B.hp - B.maxHp * RP.bossFloor);
+        if (d <= 0) return;
+        hitBoss(B, d); B.hit = 0.12;
+        boom(B.x + rnd(-B.r, B.r) * 0.5, B.y + rnd(-B.r, B.r) * 0.5, C_RAPT, big ? 26 : 8, big ? 260 : 160, big ? MID : SMALL);
+        addShards(B.x, B.y, big ? 6 : 1, big ? 140 : 90);
+        if (big) ring(B.x, B.y, B.r * 1.8, "#d9c2ff", 0.6);
+      }
+      const hitBossesRapture = (share) => { for (const B of S.bosses) drainBoss(B, share, true); };
+      // ---- the ending: the cracked space breaks into real pieces of glass that fly at the camera ----
+      // Each piece is a cut-out of the crack pictures, made a few at a time while the black hole collapses.
+      function buildPieces(max) {
+        const C = S.rp.cracks; if (!C) return;
+        while (C.built.length < C.cells.length && max-- > 0) {
+          const poly = C.cells[C.built.length];
+          let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+          poly.forEach((q) => { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+          x0 = Math.floor(x0) - 2; y0 = Math.floor(y0) - 2; x1 = Math.ceil(x1) + 2; y1 = Math.ceil(y1) + 2;
+          const w = Math.max(2, x1 - x0), h = Math.max(2, y1 - y0);
+          if (w > W * 1.5 || h > H * 1.5) { C.built.push(null); continue; }
+          const img = makeImage(w, h, (g) => {
+            g.beginPath(); poly.forEach((q, i) => (i ? g.lineTo(q[0] - x0, q[1] - y0) : g.moveTo(q[0] - x0, q[1] - y0))); g.closePath();
+            g.save(); g.clip();
+            g.fillStyle = "rgba(60,20,130,.3)"; g.fillRect(0, 0, w, h);          // tinted glass, so a piece shows over plain space
+            g.drawImage(C.low, x0, y0, w, h, 0, 0, w, h);
+            g.globalCompositeOperation = "lighter"; g.drawImage(C.glow, x0, y0, w, h, 0, 0, w, h);
+            const sh = g.createLinearGradient(0, 0, w, h), m = rnd(0.25, 0.75);  // a glint of light across it
+            sh.addColorStop(0, "rgba(255,255,255,0)"); sh.addColorStop(m - 0.08, "rgba(255,255,255,0)"); sh.addColorStop(m, "rgba(255,240,210,.28)");
+            sh.addColorStop(m + 0.08, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(255,255,255,0)");
+            g.fillStyle = sh; g.fillRect(0, 0, w, h);
+            g.restore();
+            g.strokeStyle = "rgba(255,236,200,.9)"; g.lineWidth = 1.4; g.stroke();     // the freshly broken edge
+          });
+          C.built.push({ img, x: x0 + w / 2, y: y0 + h / 2, w, h });
+        }
+      }
+      function shatterSpace() {
+        const R = S.rp, C = R.cracks; if (!C) return;
+        buildPieces(1e9);
+        R.pieces = [];
+        for (const b of C.built) {
+          if (!b) continue;
+          const dx = b.x - R.ox, dy = b.y - R.oy, d = Math.hypot(dx, dy) || 1, k = Math.max(0, 1 - d / R.R);
+          const sp = rnd(140, 380) + 700 * k;
+          R.pieces.push({ img: b.img, x: b.x, y: b.y, w: b.w, h: b.h, vx: (dx / d) * sp + rnd(-60, 60), vy: (dy / d) * sp + rnd(-60, 60),
+                          rot: 0, spin: rnd(-3, 3) * (1 + k), s: 1, grow: rnd(0.4, 1.4), delay: d / (RP.endKillSpeed * 1.3), life: rnd(1.1, 1.6) });
+        }
+        for (let i = 0; i < 60; i++) {             // plus a spray of small shards along the cracks
+          const q = C.at(pick(C.rad), rnd(0.05, 1) * R.R); if (q) addShards(q[0], q[1], 1, 320);
+        }
+      }
+      function snap(n) {                           // one crack in the sound: the cracks jump outward
+        const R = S.rp, C = R.cracks;
+        R.frontTo = n.front; R.glow = Math.min(1.3, R.glow + 0.25 + n.w / 40);
+        shake(0.06 + n.w / 160, rnd(-8, 8), rnd(-8, 8));
+        S.flash = Math.max(S.flash, 0.03 + n.w / 500); S.flashC = "#fff3d6";
+        haptic(n.w >= 10 ? "hit" : "kill");
+        const f = Math.min(n.front, R.R * 1.2);
+        for (const rd of C.rad) {                  // sparks fly off the crack tips
+          if (Math.random() < 0.5) continue;
+          const q = C.at(rd, f * rnd(0.85, 1)); if (!q) continue;
+          for (let i = 0; i < 3; i++) addPart(q[0], q[1], rnd(-140, 140), rnd(-140, 140), rnd(0.3, 0.7), 0.7, pick(C_RAPT), Math.random() < 0.3 ? 3 : 2);
+        }
+        for (let i = 0; i < Math.round(n.w / 6); i++) {   // pieces of space break off along the cracks
+          const q = C.at(pick(C.rad), rnd(0.2, 1) * f);
+          if (q) addShards(q[0], q[1], 1, 26);
+        }
+      }
+      function updateRapture(dt) {
+        const R = S.rp, t = R.t, p = S.p, ox = R.ox, oy = R.oy;
+        // sounds: three bone cracks, then the cero, then a quiet loop of it for as long as it stays on
+        while (R.bonesI < RP.bones.length && t >= RP.bones[R.bonesI] && !R.collapsing) { R.bonesI++; R.played++; if (!(api.sound && api.sound("bonesCrack"))) SFX.hurt(); }
+        if (!R.cero && t >= RP.ceroAt) {             // (still loading? try again for up to a second before giving up)
+          const s = api.sound && api.sound("cero");
+          if (s || t > RP.ceroAt + 1) { R.cero = true; R.played++; if (s && s.stop) R.ceroSnd = s; else if (!s) SFX.warn(); }
+        }
+        if (R.cero && !R.collapsing && !R.humSnd && t >= R.humAt) { const s = api.sound && api.sound("spaceHum"); R.humSnd = s && s.stop ? s : { stop() {} }; }
+        // the cracks
+        while (R.snapI < R.snaps.length && t >= R.snaps[R.snapI].t) snap(R.snaps[R.snapI++]);
+        R.front += (R.frontTo - R.front) * Math.min(1, dt * 16);
+        R.glow = Math.max(0, R.glow - dt * 2.5);
+        if (t < R.resumeAt) {
+          const reach = Math.min(R.front, R.R);    // only inside the cracked 75% of the field
+          for (const e of S.enemies) if (!e.crk && Math.hypot(e.x - ox, e.y - oy) < reach) { e.crk = 1; e.crkA = rnd(0, 6.3); }
+          for (const B of S.bosses) if (!B.crk && B.y > -B.r * 0.5 && Math.hypot(B.x - ox, B.y - oy) - B.r < reach) { B.crk = 1; B.crkA = rnd(0, 6.3); }
+        }
+        // time stops, everything floats
+        if (!R.frozen && t >= RP.freezeTime) { R.frozen = true; freezeAll(); }
+        if (R.frozen && !R.resumed) floatAll(dt, t);
+        // the black hole
+        if (!R.burst && t >= RP.burstAt) {
+          R.burst = true;
+          S.flash = 0.45; S.flashC = "#f3e8ff"; shake(1, rnd(-20, 20), 20); haptic("boss");
+          ring(ox, oy, HOLE_R * 3.4, "#b18cff", 0.9); ring(ox, oy, HOLE_R * 2.2, "#ffd23f", 0.7); ring(ox, oy, HOLE_R * 1.3, "#ffffff", 0.5);
+          boom(ox, oy, C_RGOLD, 50, 420, BIG);
+          let n = 0;
+          for (const b of S.eb) if (Math.hypot(b.x - ox, b.y - oy) < R.R) { b.gone = true; if (n++ < 40) boom(b.x, b.y, C_RAPT, 2, 80, SMALL); }   // bullets in the cracks shatter
+          prune(S.eb, (b) => !b.gone);
+          hitBossesRapture(RP.bossDrain * 2);
+        }
+        if (R.swellI < RP.swells.length && t >= RP.swells[R.swellI] && !R.collapsing) {
+          R.swellI++; R.swell = 1; shake(0.6); haptic("hit");
+          S.flash = Math.max(S.flash, 0.14); S.flashC = "#c9a8ff";
+          ring(ox, oy, HOLE_R * 2.8, "#d9c2ff", 0.7); boom(ox, oy, C_RGOLD, 24, 320);
+          hitBossesRapture(RP.bossDrain * 2);
+        }
+        R.swell = Math.max(0, R.swell - dt * 1.6);
+        if (!R.collapsing && t >= R.collapseAt) {  // switched off: the sound fades as the hole caves in
+          R.collapsing = true;
+          if (R.ceroSnd) R.ceroSnd.stop(0.35); if (R.humSnd) R.humSnd.stop(0.35);
+          shake(0.5); S.flash = Math.max(S.flash, 0.12); S.flashC = "#b18cff";
+        }
+        if (R.collapsing && !R.resumed && !R.shift) buildPieces(Math.ceil(R.cracks.cells.length / 24));
+        const charge0 = RP.ceroAt + 0.1;
+        let hs = 0;
+        if (t >= charge0 && t < RP.burstAt) hs = 0.07 * (t - charge0) / (RP.burstAt - charge0);
+        else if (t >= RP.burstAt && t < R.collapseAt) hs = 0.07 + 0.93 * easeBack((t - RP.burstAt) / 0.65);
+        else if (t >= R.collapseAt && t < R.resumeAt) hs = 1 - Math.pow((t - R.collapseAt) / RP.collapseTime, 2.2);
+        R.hole = hs;
+        R.spin += dt * (1.1 + (R.collapsing ? 14 * (t - R.collapseAt) : 0));
+        if (R.shift) updateShift(dt, t);
+        if (R.burst && t < R.resumeAt) S.cam.trauma = Math.max(S.cam.trauma, 0.16 + 0.25 * R.swell + (R.collapsing ? 0.35 + 0.6 * (t - R.collapseAt) / RP.collapseTime : 0));
+        // matter spiralling in
+        if (t >= charge0 && t < R.resumeAt) {
+          R.dustAcc += dt * (R.collapsing ? 140 : 70);
+          while (R.dustAcc >= 1 && R.dust.length < 150) { R.dustAcc--; R.dust.push({ a: rnd(0, 6.3), r: HOLE_R * rnd(1.15, 2.4) }); }
+          if (R.dustAcc > 1) R.dustAcc = 0;
+        }
+        const eat = Math.max(4, HOLE_R * R.hole);
+        for (const d of R.dust) { d.r -= (40 + 5200 / Math.max(d.r, 12)) * dt * (R.collapsing ? 3 : 1); d.a += (240 / Math.max(d.r, 30)) * dt * 2; if (d.r < eat) d.gone = true; }
+        prune(R.dust, (d) => !d.gone);
+        // heartbeat: lub-dub, faster once the black hole is out
+        if (t < R.resumeAt && t >= R.beatNext) {
+          R.lub = R.beatNext; R.beatNext += t < RP.burstAt ? HB.slow : HB.fast; R.beats++;
+          if (R.beatNext < t) R.beatNext = t + HB.fast;   // after a pause: don't fire a burst of missed beats
+          haptic("kill"); shake(0.07);
+          if (t >= RP.breakFrom && !R.collapsing && !R.shift) for (const B of S.bosses) drainBoss(B, RP.bossDrain);
+          if (RP.breakEnemies && t >= RP.breakFrom && !R.collapsing && !R.shift) {   // a batch of the cracked enemies shatters
+            const list = S.enemies.filter((e) => !e.gone && e.crk).sort((a, b) => d2(a, { x: ox, y: oy }) - d2(b, { x: ox, y: oy }));
+            const n = Math.ceil(list.length * RP.breakShare);
+            for (let i = 0; i < n; i++) shatter(list[i]);
+            if (n) prune(S.enemies, (e) => !e.gone);
+          }
+        }
+        const x = t - R.lub, I = t < RP.burstAt ? 0.4 + 0.4 * (t / RP.burstAt) : t < R.resumeAt ? 1 : Math.max(0, 1 - (t - R.resumeAt) / RP.fadeTime);
+        const beat = Math.exp(-x * 9) + (x > 0.19 ? 0.7 * Math.exp(-(x - 0.19) * 9) : 0);
+        R.pulse = beat * I; R.beatZoom = HB.zoom * R.pulse;
+        R.dark = HB.dark * I * (0.45 + 0.55 * Math.min(1, beat));
+        // the pop: time starts again
+        if (!R.resumed && t >= R.resumeAt && R.shift) shiftOut(t);   // back from the SPATIAL SHIFT (a different ending)
+        if (!R.resumed && t >= R.resumeAt) {
+          R.resumed = true; resumeAll();
+          S.flash = 0.6; S.flashC = "#ffffff"; shake(1, rnd(-40, 40), rnd(-40, 40)); haptic("boss");
+          R.quake = 1;                             // the extreme shake (CAMERA.raptureEndIntensity)
+          if (!(api.sound && api.sound("bossExplode"))) SFX.big();
+          if (api.sound) api.sound("bonesCrack");  // the glass breaking
+          ring(ox, oy, HOLE_R * 3, "#ffffff", 0.8); ring(ox, oy, HOLE_R * 2, "#b18cff", 0.7); ring(ox, oy, R.R, "#ffe7a3", 0.9);
+          boom(ox, oy, C_RGOLD, 60, 480, BIG); addShards(ox, oy, 14, 320);
+          shatterSpace();
+          // EVERY enemy dies, cracked or not, in a wave spreading out from the black hole
+          for (const e of S.enemies) e.dieAt = t + Math.hypot(e.x - ox, e.y - oy) / RP.endKillSpeed;
+          for (const b of S.eb) if (Math.random() < 0.3) addPart(b.x, b.y, rnd(-80, 80), rnd(-80, 80), 0.4, 0.4, pick(C_RAPT), 2);
+          S.eb.length = 0;
+          for (const B of S.bosses) if (!B.dying) { hitBoss(B, B.hp + 1); boom(B.x, B.y, C_RAPT, 40, 340, BIG); addShards(B.x, B.y, 10, 260); ring(B.x, B.y, B.r * 2.2, "#ffffff", 0.7); }   // bosses die too
+          if (api.duck) api.duck(false);
+        }
+        if (R.resumed) {                           // things straighten up again
+          let n = 0;
+          for (const e of S.enemies) if (e.dieAt && t >= e.dieAt && !e.gone) { shatter(e); n++; }
+          if (n) prune(S.enemies, (e) => !e.gone);
+          for (const pc of R.pieces || []) {
+            if (t < R.resumeAt + pc.delay) continue;   // the break spreads outward
+            pc.x += pc.vx * dt; pc.y += pc.vy * dt; pc.rot += pc.spin * dt; pc.s += pc.grow * dt; pc.life -= dt;
+          }
+          if (R.pieces) prune(R.pieces, (pc) => pc.life > 0);
+          const k = Math.pow(0.004, dt);
+          for (const e of S.enemies) if (e.rot) e.rot *= k;
+          for (const B of S.bosses) if (B.rot) B.rot *= k;
+          if (p.rot) p.rot *= k;
+          if (p.sc !== undefined && p.sc < 1) p.sc = Math.min(1, p.sc + dt * 2.5);
+        }
+        // broken pieces of space drift (and fly off when time comes back)
+        for (const s of R.shards) { const f = R.resumed ? 2.2 : 1; s.x += s.vx * dt * f; s.y += s.vy * dt * f; s.vx *= 0.995; s.vy *= 0.995; s.rot += s.spin * dt; s.life -= dt * (R.resumed ? 2 : 0.5); }
+        prune(R.shards, (s) => s.life > 0);
+        if (t >= R.resumeAt + RP.fadeTime) {       // all over: the cooldown starts now
+          R.on = false; R.cd = RP.cooldown; R.cracks = null; R.pieces = null; R.shards.length = 0; R.dust.length = 0; R.beatZoom = 0;
+          for (const e of S.enemies) { e.rot = 0; e.crk = 0; }
+          for (const B of S.bosses) { B.rot = 0; B.crk = 0; }
+          p.rot = 0; p.sc = 1;
+          if (R.shift && S.upgOwed && S.state === "break") offerUpgrade();   // upgrades earned by the skipped waves
+        }
+        raptureIdle(dt);
+      }
+      function raptureIdle(dt) {                   // cooldowns + the phone buttons
+        const R = S.rp, C = S.ch;
+        if (!R.on && R.cd > 0) R.cd = Math.max(0, R.cd - dt);
+        if (!C.on && C.cd > 0) C.cd = Math.max(0, C.cd - dt);
+        R.padT -= dt;
+        if (R.padT <= 0 && api.button) {
+          R.padT = 0.2;
+          api.button("1", R.on ? (R.collapseAt < Infinity ? { text: "", cls: "active" } : { text: "STOP", cls: "glow" })
+            : R.cd > 0 ? { text: Math.ceil(R.cd) + "s", cls: "cooldown" } : { text: "READY", cls: "ready" });
+          const sc = shiftCheck();
+          api.button("2", R.shift ? { text: "!!!", cls: "active" } : sc.k ? { text: "READY", cls: "glow" } : { text: sc.why ? "BOSS" : "", cls: "cooldown" });
+          api.button("3", C.on ? (C.phase === "qte" ? { text: "NOW!", cls: "glow" } : { text: "", cls: "active" }) : C.cd > 0 ? { text: Math.ceil(C.cd) + "s", cls: "cooldown" } : { text: "READY", cls: "ready" });
+        }
+      }
+
+      // ---- drawing ----
+      const crackAlpha = () => { const R = S.rp; return R.t < R.resumeAt ? 1 : Math.max(0, 1 - (R.t - R.resumeAt) / 0.1); };   // at the pop the pieces take over
+      // the cracks are revealed by a growing circle; once fully out there is nothing to hide, so no clipping (cheaper)
+      function clipFront() { const R = S.rp; if (R.snapI >= R.snaps.length && R.front > R.R * 1.9) return; ctx.beginPath(); ctx.arc(R.ox, R.oy, Math.max(1, R.front), 0, Math.PI * 2); ctx.clip(); }
+      // under the enemies: the darkness and the gaps of broken space
+      function drawRaptureLow() {
+        const R = S.rp; if (!R.cracks || R.front < 2 || crackAlpha() <= 0) return;
+        ctx.save(); clipFront(); ctx.globalAlpha = crackAlpha();
+        ctx.drawImage(R.cracks.low, 0, R.dy);
+        ctx.restore();
+      }
+      // above the enemies: glowing cracks, twinkles, cracked enemies, broken pieces, the black hole
+      function drawRaptureHigh() {
+        const R = S.rp, I = raptureImages(), a = crackAlpha();
+        ctx.save(); ctx.imageSmoothingEnabled = true;
+        ctx.globalCompositeOperation = "lighter";
+        if (R.cracks && R.front >= 2 && a > 0) {
+          ctx.save(); clipFront();
+          ctx.globalAlpha = a * Math.min(1, 0.74 + 0.26 * R.pulse); ctx.drawImage(R.cracks.glow, 0, R.dy);
+          if (R.glow > 0.05) { ctx.globalAlpha = a * Math.min(0.6, R.glow * 0.45); ctx.drawImage(R.cracks.glow, 0, R.dy); }   // a crack just snapped: flare
+          const now = performance.now() / 1000;
+          for (const g of R.cracks.glints) {      // sparkles twinkling on the cracks
+            if (g.d > R.front) continue;
+            const tw = Math.sin(now * g.sp + g.ph); if (tw < 0.1) continue;
+            const z = 48 * g.s * (0.4 + 0.6 * tw) * (1 + 0.3 * R.pulse);
+            ctx.globalAlpha = a * tw; ctx.drawImage(I.star, g.x - z / 2, g.y + R.dy - z / 2, z, z);
+          }
+          ctx.restore();
+        }
+        const cr = (o, size) => { ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.crkA + (o.rot || 0)); ctx.drawImage(I.crack, -size / 2, -size / 2, size, size); ctx.restore(); };
+        ctx.globalAlpha = a * 0.9;
+        for (const e of S.enemies) if (e.crk) cr(e, e.r * 2.6);
+        for (const B of S.bosses) if (B.crk && !B.dying) cr(B, B.r * 2.5);
+        for (const s of R.shards) {
+          ctx.globalAlpha = Math.min(1, s.life) * 0.9;
+          ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.scale(s.s, s.s); ctx.drawImage(I.shards[s.img], -15, -15); ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+        if (R.hole > 0) drawHole(I);
+        if (R.pieces && R.pieces.length) {         // flying pieces of broken space
+          ctx.globalCompositeOperation = "source-over";
+          for (const pc of R.pieces) {
+            ctx.globalAlpha = Math.min(1, pc.life / 0.6);
+            ctx.save(); ctx.translate(pc.x, pc.y + R.dy); ctx.rotate(pc.rot); ctx.scale(pc.s, pc.s);
+            ctx.drawImage(pc.img, -pc.w / 2, -pc.h / 2); ctx.restore();
+          }
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+      }
+      // the black hole: purple halo, two rings of swirling matter turning at different speeds, matter falling in,
+      // the black zone, and the photon ring hugging its edge
+      function drawHole(I) {
+        const R = S.rp, s = R.hole * (1 + 0.12 * R.swell + 0.04 * R.pulse), Rh = HOLE_R;
+        ctx.save(); ctx.translate(R.ox, R.oy);
+        ctx.globalCompositeOperation = "lighter";
+        const hr = I.HALO * s * (1 + 0.08 * R.pulse);
+        ctx.globalAlpha = Math.min(1, 0.7 + 0.5 * R.pulse); ctx.drawImage(I.halo, -hr, -hr, hr * 2, hr * 2); ctx.globalAlpha = 1;
+        const dr = Rh * DISC_OUT * s * (1 + 0.05 * R.pulse), ir = Rh * INNER_OUT * s;
+        ctx.save(); ctx.rotate(R.spin); ctx.drawImage(I.disk, -dr, -dr, dr * 2, dr * 2); ctx.restore();
+        ctx.save(); ctx.rotate(R.spin * 1.9); ctx.drawImage(I.inner, -ir, -ir, ir * 2, ir * 2); ctx.restore();
+        for (const d of R.dust) ctx.drawImage(I.spark, Math.cos(d.a) * d.r - 4, Math.sin(d.a) * d.r - 4, 8, 8);
+        ctx.globalCompositeOperation = "source-over";
+        const h = I.HOLE * s; ctx.drawImage(I.hole, -h, -h, h * 2, h * 2);
+        ctx.globalCompositeOperation = "lighter";
+        const rr = I.RING * s; ctx.globalAlpha = Math.min(1, 0.8 + 0.4 * R.pulse); ctx.drawImage(I.ring, -rr, -rr, rr * 2, rr * 2); ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+      // flat on the screen: the heartbeat darkening the edges
+      function drawRaptureScreen() {
+        const R = S.rp;
+        if (R.dark <= 0.01) return;
+        if (!rpVig || rpVig.k !== SW + "x" + SH) {
+          rpVig = softImage(SW, SH, 0.25, (g) => {
+            const rg = g.createRadialGradient(SW / 2, SH / 2, Math.min(SW, SH) * 0.22, SW / 2, SH / 2, Math.hypot(SW, SH) * 0.55);
+            rg.addColorStop(0, "rgba(20,0,40,0)"); rg.addColorStop(0.55, "rgba(30,0,60,.55)"); rg.addColorStop(1, "rgba(6,0,14,1)");
+            g.fillStyle = rg; g.fillRect(0, 0, SW, SH);
+          });
+          rpVig.k = SW + "x" + SH;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalAlpha = Math.min(1, R.dark); ctx.drawImage(rpVig, 0, 0, SW, SH);
+        ctx.imageSmoothingEnabled = false;
+        if (R.pulse > 0.05) { ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.07 * R.pulse; ctx.fillStyle = "#7b3bff"; ctx.fillRect(0, 0, SW, SH); ctx.globalCompositeOperation = "source-over"; }
+        ctx.globalAlpha = 1;
+      }
+      function drawRaptureHud(by) {
+        if (api.isTouch || !RP) return;              // phones show this on the buttons
+        const R = S.rp, C = S.ch, x = SW - 236, y = by - 62, blink = Math.floor(performance.now() / 300) % 2;
+        ctx.fillStyle = "#060920"; ctx.fillRect(x, y, 226, 56);
+        ctx.strokeStyle = R.on ? "#d9c2ff" : R.cd > 0 ? "#4b5490" : "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, 224, 54);
+        const ready = !R.on && R.cd <= 0, ending = R.on && R.collapseAt < Infinity;
+        txt(R.on ? (R.shift ? "SHIFTING..." : ending ? "ENDING..." : "1 = END " + RP.name) : "1 " + RP.name, x + 8, y + 15, ready || (R.on && !ending) ? (blink ? "#ffffff" : "#d9c2ff") : "#8d96c9", 7);
+        const frac = R.on ? 0.75 + 0.25 * R.pulse : R.cd > 0 ? 1 - R.cd / RP.cooldown : 1;
+        ctx.fillStyle = "#262d66"; ctx.fillRect(x + 8, y + 22, 210, 8);
+        ctx.fillStyle = R.on ? "#b18cff" : ready ? "#ffffff" : "#4b5490"; ctx.fillRect(x + 8, y + 22, 210 * frac, 8);
+        const sc = shiftCheck();
+        txt(R.shift ? "2 SHIFT!" : "2 SHIFT", x + 8, y + 47, R.shift ? "#ffe7a3" : sc.k ? (blink ? "#ffffff" : "#d9c2ff") : "#4b5490", 7);
+        txt("3 CHAIN" + (C.on ? "!" : C.cd > 0 ? " " + Math.ceil(C.cd) : ""), x + 118, y + 47, C.on ? "#ffe7a3" : C.cd > 0 ? "#4b5490" : (blink ? "#ffffff" : "#d9c2ff"), 7);
+      }
+
+      // ╔═══════ CHAIN RAPTURE (Varun, key 3): the ship becomes a crack in space and jumps enemy to enemy ═══════╗
+      const CHN = RP ? ABILITIES.spaceRapture.chain : null;
+      const C_CHAIN = ["#ffffff", "#ffe7a3", "#d9c2ff", "#b18cff"];
+      // a jagged crack from a to b, with a few short forks
+      function crackPath(a, b) {
+        const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, n = Math.max(5, Math.round(L / 15));
+        const pts = [[a.x, a.y]], forks = [], amp = Math.min(30, L * 0.12), dir = Math.atan2(dy, dx);
+        for (let i = 1; i < n; i++) { const t = i / n, o = rnd(-1, 1) * amp * (0.4 + Math.sin(t * Math.PI) * 0.6); pts.push([a.x + dx * t + nx * o, a.y + dy * t + ny * o]); }
+        pts.push([b.x, b.y]);
+        // two thin strands twisting around the main crack
+        const strands = [0, 1].map(() => pts.map((q, i) => (i === 0 || i === n ? q : [q[0] + nx * rnd(-1, 1) * amp * 0.45, q[1] + ny * rnd(-1, 1) * amp * 0.45])));
+        const branch = (s0, ang, parts, lmin, lmax) => {
+          const fp = [s0]; let x = s0[0], y = s0[1], a2 = ang;
+          for (let m = 0; m < parts; m++) { const l = rnd(lmin, lmax); a2 += rnd(-0.45, 0.45); x += Math.cos(a2) * l; y += Math.sin(a2) * l; fp.push([x, y]); }
+          return fp;
+        };
+        const nf = Math.min(7, 2 + Math.round(L / 90));
+        for (let f = 0; f < nf; f++) {
+          const j = Math.floor(rnd(1, pts.length - 1)), side = Math.random() < 0.5 ? -1 : 1;
+          const fp = branch(pts[j], dir + side * rnd(0.45, 1.15), Math.floor(rnd(3, 6)), 9, 24);
+          forks.push({ pts: fp, j });
+          if (Math.random() < 0.55) { const k = Math.floor(rnd(1, fp.length)); forks.push({ pts: branch(fp[k], dir + side * rnd(0.9, 1.7), 2, 6, 14), j, thin: 1 }); }
+        }
+        const knots = [];                              // bright points where the crack bends
+        for (let i = 2; i < n - 1; i += 3) knots.push(i);
+        return { pts, strands, forks, knots };
+      }
+      const chainOk = (o) => (S.enemies.includes(o) ? !o.gone && !o.grabbed : S.bosses.includes(o) && !o.dying);
+      const posOf = (o) => ({ x: o.x, y: o.y });
+      function nextTarget(from, done) {             // the nearest enemy (or boss) not hit yet, in reach and on screen
+        let best = null, bd = CHN.range * CHN.range;
+        for (const e of S.enemies) { if (e.gone || e.grabbed || done.includes(e) || e.y < 10 || e.y > H - 10 || e.x < 0 || e.x > W) continue; const d = d2(e, from); if (d < bd) { bd = d; best = e; } }
+        for (const B of S.bosses) { if (B.dying || done.includes(B) || B.y < 60) continue; const d = d2(B, from); if (d < bd) { bd = d; best = B; } }
+        return best;
+      }
+      function chainPress() {
+        if (!CHN) return;
+        const C = S.ch;
+        if (C.on) { if (C.phase === "qte") qteJudge(); return; }
+        startChain();
+      }
+      function startChain() {
+        const p = S.p, C0 = S.ch;
+        if (C0.cd > 0 || p.dead || S.state === "choose" || S.t === 0 || paused) return;
+        if (RP && S.rp.on && (S.rp.shift || S.rp.collapseAt < Infinity)) return;   // not while the rapture is ending / shifting
+        const first = nextTarget(p, []);
+        if (!first) { say("NO TARGETS", clamp(p.x - 60, 10, W - 160), p.y - 60, "#d9c2ff", 10); return; }
+        raptureImages();
+        S.ch = { on: true, cd: 0, padT: 0, phase: "hop", home: { x: p.x, y: p.y }, head: { x: p.x, y: p.y }, from: { x: p.x, y: p.y }, tgt: first,
+                 hopT: 0, restT: 0, hits: 0, done: [], segs: [], nodes: [], slow: 1, qte: null, checked: 0, wave: null, t: 0, cur: null };
+        newSeg(S.ch.from, first);
+        keys.boost = false; S.ch.ghosts = []; S.ch.ghostT = 0;
+        say(CHN.name + "!", clamp(p.x - 90, 10, W - 220), p.y - 70, "#d9c2ff", 11);
+        S.flash = 0.18; S.flashC = "#d9c2ff"; shake(0.3); haptic("hit");
+        boom(p.x, p.y, C_CHAIN, 30, 300); ring(p.x, p.y, 70, "#ffffff", 0.4);
+      }
+      function newSeg(a, tgt) {                     // a new crack, growing from a towards a target
+        const C = S.ch, seg = { a: { x: a.x, y: a.y }, b: posOf(tgt), tgt, grow: 0, life: 1.4, max: 1.4, jagT: 0, path: null };
+        seg.path = crackPath(seg.a, seg.b); C.segs.push(seg); C.cur = seg;
+        return seg;
+      }
+      function chainHit(tgt) {
+        const C = S.ch, x = tgt.x, y = tgt.y;
+        if (!(api.sound && api.sound("chainHit"))) SFX.hit();
+        const kd = Math.hypot(x - C.from.x, y - C.from.y) || 1;   // kicked the way the ship was flying
+        shake(CAMERA.chainHitShake, (x - C.from.x) / kd * CAMERA.chainHitKick, (y - C.from.y) / kd * CAMERA.chainHitKick); haptic("hit");
+        S.flash = Math.max(S.flash, 0.06); S.flashC = "#f3e8ff";
+        boom(x, y, C_CHAIN, 22, 320, MID); ring(x, y, 60, "#ffffff", 0.35); ring(x, y, 34, "#ffe7a3", 0.3);
+        C.nodes.push({ x, y, life: 1.2 });
+        C.done.push(tgt); C.hits++;
+        if (S.bosses.includes(tgt)) hitBoss(tgt, CHN.bossHit);
+        else {
+          tgt.hp -= Math.max(1, Math.ceil(tgt.maxHp * CHN.hitDamage)); tgt.hit = 0.15; tgt.chk = 1; tgt.crkA = rnd(0, 6.3);
+          if (tgt.hp <= 0) { tgt.gone = true; kill(tgt, true); prune(S.enemies, (e) => !e.gone); }
+        }
+      }
+      function startQte() {
+        const C = S.ch, zw = CHN.qteZone;
+        C.phase = "qte"; C.checked = C.hits;
+        C.qte = { t: 0, pos: 0, dir: 1, speed: CHN.qteSpeed, zw, z0: rnd(0.28, 1 - zw - 0.08), res: null, resT: 0, edge: 0 };
+        SFX.warn(); haptic("pick");
+      }
+      function qteJudge() {
+        const C = S.ch, q = C.qte;
+        if (q.pos >= q.z0 && q.pos <= q.z0 + q.zw) {
+          q.res = "GREAT!"; q.resT = 0.8; C.phase = "rest"; C.restT = 0.05;
+          S.flash = Math.max(S.flash, 0.12); S.flashC = "#ffe7a3"; haptic("pick"); SFX.power(); shake(0.2);
+        } else chainFail("MISSED!");
+      }
+      function chainFail(why) {
+        const C = S.ch; C.qte.res = why; C.qte.resT = 0.9;
+        haptic("hit"); chainBlast(C.head);
+      }
+      function chainBlast(at) {                     // the shockwave: everything nearby is thrown back and hurt
+        const C = S.ch, x = at.x, y = at.y, R = CHN.shockRadius;
+        C.phase = "blast"; C.blastT = 0; C.slow = Math.max(C.slow, 0.5);
+        C.wave = { x, y, t: 0 };
+        if (!(api.sound && api.sound("chainBlast"))) SFX.big();
+        S.flash = 0.45; S.flashC = "#e9dcff"; shake(1, rnd(-50, 50), rnd(-50, 50)); haptic("boss");
+        C.quake = 1;                                  // the intense shake (CAMERA.chainBlastIntensity)
+        ring(x, y, R, "#ffffff", 0.55); ring(x, y, R * 0.7, "#b18cff", 0.7); ring(x, y, R * 1.15, "#ffd23f", 0.85);
+        boom(x, y, C_RGOLD, 50, 460, BIG);
+        for (const e of S.enemies) {
+          if (e.gone) continue;
+          const dx = e.x - x, dy = e.y - y, d = Math.hypot(dx, dy);
+          if (d > R) continue;
+          const a = d < 1 ? rnd(0, 6.3) : Math.atan2(dy, dx), f = 1 - (d / R) * 0.6;
+          e.kvx = (e.kvx || 0) + Math.cos(a) * CHN.shockPush * f; e.kvy = (e.kvy || 0) + Math.sin(a) * CHN.shockPush * f;
+          e.rotV = rnd(-1, 1) * 7 * f;
+          e.hp -= Math.max(1, Math.round(e.maxHp * CHN.shockDamage)); e.hit = 0.15;
+          if (e.hp <= 0) { e.gone = true; kill(e, true); }
+        }
+        prune(S.enemies, (e) => !e.gone);
+        for (const B of S.bosses) if (!B.dying && Math.hypot(B.x - x, B.y - y) < R + B.r) hitBoss(B, B.maxHp * CHN.bossShockDamage);
+        let n = 0;
+        for (const b of S.eb) if (Math.hypot(b.x - x, b.y - y) < R) { b.gone = true; if (n++ < 30) addPart(b.x, b.y, rnd(-90, 90), rnd(-90, 90), 0.35, 0.35, pick(C_CHAIN), 2); }
+        prune(S.eb, (b) => !b.gone);
+      }
+      // the push: real momentum that slides to a stop (works in normal time, slow motion and while the rapture has time stopped)
+      function knock(e, dt) {
+        const dx = (e.kvx || 0) * dt, dy = (e.kvy || 0) * dt;
+        e.x += dx; e.y += dy;
+        if (e.bx !== undefined) e.bx += dx;                    // weavers / gunners sway around bx
+        if (e.type === "escort") e.rad = (e.rad || 0) + Math.hypot(dx, dy) * 0.8;   // escorts get flung out of their orbit
+        if ((e.x < 16 && e.kvx < 0) || (e.x > W - 16 && e.kvx > 0)) e.kvx *= -0.5;   // they bounce off the sides...
+        if ((e.y < 24 && e.kvy < 0) || (e.y > H - 90 && e.kvy > 0)) e.kvy *= -0.5;   // ...and never get thrown off the screen
+        const f = Math.pow(CHN.shockFriction, dt);
+        e.kvx *= f; e.kvy *= f;
+        if (Math.abs(e.kvx) + Math.abs(e.kvy) < 3) e.kvx = e.kvy = 0;
+        if (e.rotV) { e.rot = (e.rot || 0) + e.rotV * dt; e.rotV *= f; if (Math.abs(e.rotV) < 0.05) e.rotV = 0; }
+        else if (e.rot && !(RP && S.rp.on)) { e.rot *= Math.pow(0.02, dt); if (Math.abs(e.rot) < 0.01) e.rot = 0; }
+      }
+      function updateChain(dt) {                     // real time: the chain itself never slows down
+        const C = S.ch, p = S.p;
+        if (!C.segs) return;
+        // the cracks, orbs and shockwave fade out on their own, even after the chain is over
+        const growing = C.on && C.phase === "hop";
+        for (const sg of C.segs) {
+          if (sg === C.cur && growing && chainOk(sg.tgt)) sg.b = posOf(sg.tgt);
+          sg.jagT -= dt; if (sg.jagT <= 0) { sg.jagT = 0.05; sg.path = crackPath(sg.a, sg.b); }   // flicker
+          if (sg !== C.cur || !growing) sg.life -= dt;
+        }
+        prune(C.segs, (sg) => sg.life > 0);
+        for (const nd of C.nodes) nd.life -= dt;
+        prune(C.nodes, (nd) => nd.life > 0);
+        for (const g of C.ghosts) g.life -= dt;
+        prune(C.ghosts, (g) => g.life > 0);
+        if (C.wave) { C.wave.t += dt; if (C.wave.t > 0.6) C.wave = null; }
+        if (C.qte && C.qte.resT > 0) C.qte.resT -= dt;
+        if (!C.on) return;
+        C.t += dt;
+        C.slow += ((C.phase === "qte" ? CHN.slowMo : 1) - C.slow) * Math.min(1, dt * (C.phase === "qte" ? 10 : 4));
+        if (Math.random() < 0.8) addPart(C.head.x + rnd(-6, 6), C.head.y + rnd(-6, 6), rnd(-120, 120), rnd(-120, 120), rnd(0.2, 0.5), 0.5, pick(C_CHAIN), 2);
+        if (C.phase === "hop") {
+          const sg = C.cur; C.hopT += dt;
+          const f = Math.min(1, C.hopT / CHN.hopTime); sg.grow = f;
+          C.head.x = C.from.x + (sg.b.x - C.from.x) * f; C.head.y = C.from.y + (sg.b.y - C.from.y) * f;
+          if (f >= 1) {
+            if (chainOk(C.tgt)) chainHit(C.tgt);
+            C.phase = "rest"; C.restT = CHN.pauseTime;
+          }
+        } else if (C.phase === "rest") {
+          if (chainOk(C.tgt)) { C.head.x = C.tgt.x; C.head.y = C.tgt.y; }
+          C.restT -= dt;
+          if (C.restT <= 0) {
+            if (C.hits >= CHN.hits) chainBlast(C.head);
+            else if (C.hits % CHN.checkEvery === 0 && C.checked !== C.hits) startQte();
+            else {
+              const nt = nextTarget(C.head, C.done);
+              if (!nt) chainBlast(C.head);                  // nobody left to jump to
+              else { C.from = { x: C.head.x, y: C.head.y }; C.tgt = nt; C.hopT = 0; C.phase = "hop"; newSeg(C.from, nt); }
+            }
+          }
+        } else if (C.phase === "qte") {
+          const q = C.qte; q.t += dt; q.edge = Math.max(0, q.edge - dt * 4);
+          q.pos += q.dir * q.speed * dt;
+          if (q.pos >= 1) { q.pos = 2 - q.pos; q.dir = -1; q.speed *= CHN.qteSpeedUp; q.edge = 1; }
+          if (q.pos <= 0) { q.pos = -q.pos; q.dir = 1; q.speed *= CHN.qteSpeedUp; q.edge = 1; }
+          if (chainOk(C.tgt)) { C.head.x = C.tgt.x; C.head.y = C.tgt.y; }
+          if (q.t >= CHN.qteTime) chainFail("TOO LATE!");
+        } else if (C.phase === "blast") {
+          p.rot += dt * 9 * Math.max(0, 0.5 - C.blastT);   // spun by its own shockwave
+          C.blastT += dt;
+          if (C.blastT > 0.5) {                             // the ship dashes back to where it started
+            C.phase = "return"; C.hopT = 0; C.from = { x: C.head.x, y: C.head.y };
+            C.homeAt = { x: clamp(C.home.x, BOUND.x0, BOUND.x1), y: clamp(C.home.y, BOUND.y0, BOUND.y1) };
+          }
+        } else if (C.phase === "return") {
+          C.hopT += dt; const f = Math.min(1, C.hopT / 0.3), e = 1 - Math.pow(1 - f, 3);
+          C.head.x = C.from.x + (C.homeAt.x - C.from.x) * e; C.head.y = C.from.y + (C.homeAt.y - C.from.y) * e;
+          if (f >= 1) {
+            C.on = false; C.cd = CHN.cooldown; C.slow = 1; C.cur = null;
+            p.x = C.homeAt.x; p.y = C.homeAt.y; p.vx = p.vy = 0; p.rot = 0; p.inv = 0.6;
+            S.flash = Math.max(S.flash, 0.15); S.flashC = "#ffffff"; ring(p.x, p.y, 80, "#ffffff", 0.45); boom(p.x, p.y, C_CHAIN, 24, 260); haptic("pick");
+            C.endFade = 0.6;
+          }
+        }
+        // the ship rides the head of the crack, nose first
+        if (C.on) {
+          const mx = C.head.x - p.x, my = C.head.y - p.y;
+          if (mx * mx + my * my > 4) {
+            const want = Math.atan2(my, mx) + Math.PI / 2;
+            p.rot = C.phase === "blast" ? p.rot : p.rot + wrapAng(want - p.rot) * Math.min(1, dt * 30);
+            C.ghostT -= dt; if (C.ghostT <= 0) { C.ghostT = 0.025; C.ghosts.push({ x: p.x, y: p.y, rot: p.rot, life: 0.22 }); }
+          }
+          p.x = C.head.x; p.y = C.head.y;
+        }
+      }
+      // ---- chain drawing ----
+      const CH_LAYERS = [[26, "rgba(110,50,255,.12)"], [15, "rgba(160,100,255,.22)"], [8.5, "rgba(255,206,110,.45)"], [4.2, "rgba(235,220,255,.9)"], [1.8, "#ffffff"]];   // outer purple glow → gold → white core
+      function drawChain() {
+        const C = S.ch;
+        if (!C.segs || (!C.on && !C.segs.length && !C.wave)) return;
+        const I = raptureImages();
+        ctx.save(); ctx.imageSmoothingEnabled = true; ctx.globalCompositeOperation = "lighter"; ctx.lineJoin = ctx.lineCap = "round";
+        const now = performance.now() / 1000, line = (pts, n) => { ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(pts[i][0], pts[i][1]); };
+        for (const sg of C.segs) {
+          const P = sg.path, pts = P.pts, n = Math.max(2, Math.ceil(sg.grow * (pts.length - 1)) + 1), a = Math.min(1, sg.life / 0.5);
+          ctx.globalAlpha = a;
+          for (const [w, c] of CH_LAYERS) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); line(pts, n); ctx.stroke(); }
+          ctx.globalAlpha = a * 0.9;                     // the twisting side strands
+          ctx.strokeStyle = "rgba(150,90,255,.28)"; ctx.lineWidth = 5; ctx.beginPath(); for (const st of P.strands) line(st, n); ctx.stroke();
+          ctx.strokeStyle = "rgba(240,225,255,.75)"; ctx.lineWidth = 1.2; ctx.beginPath(); for (const st of P.strands) line(st, n); ctx.stroke();
+          ctx.strokeStyle = "rgba(160,100,255,.3)"; ctx.lineWidth = 5; ctx.beginPath();   // forks
+          for (const fk of P.forks) if (fk.j < n && !fk.thin) line(fk.pts, fk.pts.length);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(255,236,190,.85)"; ctx.lineWidth = 1.5; ctx.beginPath();
+          for (const fk of P.forks) if (fk.j < n) line(fk.pts, fk.pts.length);
+          ctx.stroke();
+          for (const k of P.knots) {                     // bright knots where it bends
+            if (k >= n) break;
+            const z = 18 + 10 * Math.sin(now * 40 + k * 1.7); ctx.globalAlpha = a * 0.9;
+            ctx.drawImage(I.spark, pts[k][0] - z / 2, pts[k][1] - z / 2, z, z);
+          }
+          if (sg.grow < 1) { const q = pts[n - 1], z = 46; ctx.globalAlpha = 1; ctx.drawImage(I.spark, q[0] - z / 2, q[1] - z / 2, z, z); }   // the growing tip
+        }
+        for (const nd of C.nodes) {                  // glowing orbs where it struck
+          const a = Math.min(1, nd.life / 0.6), z = 70 * (0.6 + 0.4 * a);
+          ctx.globalAlpha = a; ctx.drawImage(I.spark, nd.x - z / 2, nd.y - z / 2, z, z);
+        }
+        for (const e of S.enemies) if (e.chk && C.on) { ctx.globalAlpha = 0.85; ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.crkA + (e.rot || 0)); ctx.drawImage(I.crack, -e.r * 1.3, -e.r * 1.3, e.r * 2.6, e.r * 2.6); ctx.restore(); }
+        for (const g of C.ghosts) {                  // after-images of the ship as it dashes
+          ctx.globalAlpha = (g.life / 0.22) * 0.55; ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.rot);
+          ctx.drawImage(I.crack, -26, -26, 52, 52); ctx.drawImage(I.spark, -22, -22, 44, 44); ctx.restore();
+        }
+        if (C.on) {                                  // the ship, wrapped in cracked space
+          const p = S.p, pz = 1 + 0.15 * Math.sin(now * 30);
+          ctx.globalAlpha = 0.9; const z = 76 * pz; ctx.drawImage(I.spark, p.x - z / 2, p.y - z / 2, z, z);
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(now * 3); const sz = 110 * pz; ctx.drawImage(I.star, -sz / 2, -sz / 2, sz, sz);
+          ctx.rotate(-now * 5); ctx.globalAlpha = 0.85; ctx.drawImage(I.crack, -40, -40, 80, 80); ctx.restore();
+        }
+        if (C.wave) {                                // the shockwave front
+          const f = C.wave.t / 0.6, r = CHN.shockRadius * 1.2 * (1 - Math.pow(1 - f, 3)), a = 1 - f;
+          ctx.globalAlpha = a; ctx.strokeStyle = "rgba(160,100,255,.5)"; ctx.lineWidth = 26 * (1 - f) + 2; ctx.beginPath(); ctx.arc(C.wave.x, C.wave.y, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = "rgba(255,226,160,.8)"; ctx.lineWidth = 7 * (1 - f) + 1; ctx.stroke();
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // the timing bar (flat on the screen)
+      let qteBg = null;
+      function drawChainScreen() {
+        const C = S.ch, q = C.qte;
+        if (!q || (C.phase !== "qte" && !(q.resT > 0))) return;
+        const bw = Math.min(SW * 0.64, 400), bh = 30, bx = Math.round(SW / 2 - bw / 2), by = Math.round(SH * (LAND ? 0.66 : 0.7));
+        if (!qteBg || qteBg.k !== bw) {               // the bar: a strip of deep space (made once)
+          qteBg = makeImage(bw, bh, (g) => {
+            const lg = g.createLinearGradient(0, 0, bw, 0); lg.addColorStop(0, "#0a0322"); lg.addColorStop(0.5, "#1a0838"); lg.addColorStop(1, "#0a0322");
+            g.fillStyle = lg; g.fillRect(0, 0, bw, bh);
+            for (let i = 0; i < 4; i++) { const x = rnd(0, bw), r = rnd(20, 50), rg = g.createRadialGradient(x, bh / 2, 0, x, bh / 2, r); rg.addColorStop(0, "rgba(123,59,255,.35)"); rg.addColorStop(1, "rgba(123,59,255,0)"); g.fillStyle = rg; g.fillRect(x - r, 0, r * 2, bh); }
+            for (let i = 0; i < 50; i++) { g.fillStyle = Math.random() < 0.3 ? "#ffe7a3" : "#ffffff"; g.globalAlpha = rnd(0.3, 1); g.fillRect(Math.floor(rnd(0, bw)), Math.floor(rnd(0, bh)), 1, 1); }
+            g.globalAlpha = 1;
+          });
+          qteBg.k = bw;
+        }
+        const live = C.phase === "qte", blink = Math.floor(performance.now() / 160) % 2;
+        ctx.save();
+        ctx.globalAlpha = live ? 1 : Math.min(1, q.resT * 2);
+        ctx.fillStyle = "rgba(6,0,16,.7)"; ctx.fillRect(bx - 12, by - 40, bw + 24, bh + 64);
+        ctx.drawImage(qteBg, bx, by);
+        const zx = bx + q.z0 * bw, zw = q.zw * bw, pul = 0.75 + 0.25 * Math.sin(performance.now() / 90);
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = `rgba(255,206,110,${0.3 * pul})`; ctx.fillRect(zx - 6, by - 6, zw + 12, bh + 12);   // the zone: a glowing rift
+        ctx.fillStyle = `rgba(255,206,110,${0.7 * pul})`; ctx.fillRect(zx, by, zw, bh);
+        ctx.fillStyle = `rgba(177,140,255,${0.6 * pul})`; ctx.fillRect(zx + 4, by + 4, zw - 8, bh - 8);
+        ctx.fillStyle = `rgba(255,255,255,${0.5 * pul})`; ctx.fillRect(zx + 4, by + bh / 2 - 1, zw - 8, 2);
+        ctx.fillStyle = "#ffe7a3"; ctx.fillRect(zx, by - 3, 2, bh + 6); ctx.fillRect(zx + zw - 2, by - 3, 2, bh + 6);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = q.edge > 0 ? "#ffffff" : "#b18cff"; ctx.lineWidth = 2; ctx.strokeRect(bx - 1, by - 1, bw + 2, bh + 2);
+        const px = bx + q.pos * bw;                   // the pin
+        ctx.fillStyle = "rgba(255,230,170,.35)"; ctx.fillRect(px - 6, by - 10, 12, bh + 20);
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(px - 2, by - 8, 4, bh + 16);
+        ctx.beginPath(); ctx.moveTo(px - 8, by - 16); ctx.lineTo(px + 8, by - 16); ctx.lineTo(px, by - 6); ctx.closePath(); ctx.fill();
+        if (live) {
+          const left = 1 - q.t / CHN.qteTime;            // time left
+          ctx.fillStyle = "#262d66"; ctx.fillRect(bx, by + bh + 8, bw, 4);
+          ctx.fillStyle = left < 0.35 ? "#ff3b3b" : "#d9c2ff"; ctx.fillRect(bx, by + bh + 8, bw * left, 4);
+          txt(api.isTouch ? "TAP CHAIN IN THE RIFT!" : "PRESS 3 IN THE RIFT!", SW / 2, by - 22, blink ? "#ffffff" : "#ffe7a3", 9, "center");
+          txt(C.hits + " / " + CHN.hits, bx + bw, by + bh + 24, "#c9cff5", 7, "right");
+        } else txt(q.res, SW / 2, by - 22, q.res === "GREAT!" ? "#ffe7a3" : "#ff4fd8", 12, "center");
+        ctx.restore();
+      }
+      // SPATIAL SHIFT: the warp tunnel (flat on the screen)
+      const tunnelStreaks = Array.from({ length: 70 }, () => ({ a: rnd(0, Math.PI * 2), off: Math.random(), sp: rnd(0.5, 1.1), c: Math.random() < 0.3 ? 1 : 0 }));
+      function drawShiftScreen() {
+        const R = S.rp, A = R.tunnel;
+        if (!R.shift || A <= 0.01) return;
+        const cx = SW / 2, cy = SH / 2, maxR = Math.hypot(SW, SH) / 2, now = performance.now() / 1000, I = raptureImages();
+        ctx.save(); ctx.imageSmoothingEnabled = true;
+        ctx.globalAlpha = A * 0.9; ctx.fillStyle = "#05000e"; ctx.fillRect(0, 0, SW, SH);
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < 10; i++) {               // rings rushing past
+          const f = (now * 0.8 + i / 10) % 1, r = f * f * maxR;
+          ctx.globalAlpha = A * f * 0.55; ctx.strokeStyle = i % 3 ? "#7b3bff" : "#ffd23f"; ctx.lineWidth = 1 + f * 7;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+        }
+        for (let c = 0; c < 2; c++) {                // star streaks flying out of the centre
+          ctx.globalAlpha = A * 0.85; ctx.strokeStyle = c ? "#ffe7a3" : "#d9c2ff"; ctx.lineWidth = c ? 2 : 1.5; ctx.beginPath();
+          for (const s of tunnelStreaks) {
+            if (s.c !== c) continue;
+            const f = (now * s.sp + s.off) % 1, r1 = Math.pow(f, 2.2) * maxR, r2 = r1 + 10 + 200 * f * f;
+            ctx.moveTo(cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1); ctx.lineTo(cx + Math.cos(s.a) * r2, cy + Math.sin(s.a) * r2);
+          }
+          ctx.stroke();
+        }
+        const z = 260 * (1 + 0.1 * Math.sin(now * 6)); ctx.globalAlpha = A; ctx.drawImage(I.halo, cx - z, cy - z, z * 2, z * 2);
+        ctx.drawImage(I.spark, cx - 60, cy - 60, 120, 120);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = A;
+        txt(SHF.name, cx, cy - 90, "#d9c2ff", 14, "center");
+        const sh = R.shift;
+        if (sh.label) {
+          const pop = Math.min(1, sh.labelT * 6);
+          ctx.globalAlpha = A * pop;
+          txt(sh.label, cx, cy + 70, "#ffffff", 13, "center");
+          txt(sh.sub, cx, cy + 100, "#ffe7a3", 16, "center");
+        }
+        ctx.restore();
+      }
+
       // ---------- Drawing ----------
       // In landscape the playfield is turned a quarter turn, so "up" points right.
       const fieldTransform = () => (LAND ? ctx.setTransform(0, 1, -1, 0, H, 0) : ctx.setTransform(1, 0, 0, 1, 0, 0));
@@ -2036,8 +3233,9 @@
         const p = S.p;
         if (p.dead) return;
         if (p.inv > 0 && Math.floor(p.inv * 14) % 2) return;
-        ctx.save(); ctx.translate(p.x, p.y);
-        ctx.rotate(p.bank * 0.18);
+        const sc = p.sc ?? 1; if (sc < 0.02) return;        // shrinking into / growing out of the black hole (SPATIAL SHIFT)
+        ctx.save(); ctx.translate(p.x, p.y); if (sc < 1) ctx.scale(sc, sc);
+        ctx.rotate(p.bank * 0.18 + (p.rot || 0));
         ctx.scale(1 - Math.abs(p.bank) * 0.22, 1);           // squashes sideways = looks like it's banking
         const x = -22, y = -24;
         const fl = (p.boosting ? 18 : 6) + Math.random() * 12;
@@ -2055,6 +3253,10 @@
         }
       }
       function drawEnemy(e) {
+        if (e.rot) {                   // tumbling while time is stopped (Space Rapture)
+          ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.rot); ctx.translate(-e.x, -e.y);
+          const r = e.rot; e.rot = 0; drawEnemy(e); e.rot = r; ctx.restore(); return;
+        }
         if (e.stretch) {               // being pulled apart by both fists
           ctx.save(); ctx.translate(e.x + rnd(-3, 3), e.y + rnd(-2, 2)); ctx.scale(1 + e.stretch * 0.7, 1 - e.stretch * 0.25); ctx.translate(-e.x, -e.y);
           const st = e.stretch; e.stretch = 0; drawEnemy(e); e.stretch = st; ctx.restore(); return;
@@ -2080,6 +3282,7 @@
         if (e.type === "gunner") { ctx.fillStyle = "#ff3b3b"; ctx.fillRect(x - 4, y + 26, 8, 10); }
       }
       function drawBoss(B) {
+        if (B.rot) { ctx.save(); ctx.translate(B.x, B.y); ctx.rotate(B.rot); ctx.translate(-B.x, -B.y); const r = B.rot; B.rot = 0; drawBoss(B); B.rot = r; ctx.restore(); return; }
         const x = Math.floor(B.x), y = Math.floor(B.y), k = B.r / 78;
         ctx.fillStyle = B.color;
         ctx.fillRect(x - 130 * k, y - 10 * k, 50 * k, 20 * k); ctx.fillRect(x + 80 * k, y - 10 * k, 50 * k, 20 * k);
@@ -2124,7 +3327,7 @@
         ctx.fillStyle = low ? "#ff3b3b" : p.boosting ? "#ffffff" : "#33e1ff"; ctx.fillRect(116, by + 24, 104 * (p.boost / tank), 9);
         txt("GUN", 196 + 36, by + 18, "#2bd96b", 8);
         for (let i = 0; i < 5; i++) { ctx.fillStyle = i < S.perm.gun ? "#2bd96b" : i < gunLevel() ? "#ffd23f" : "#262d66"; ctx.fillRect(232 + i * 11, by + 24, 8, 9); }
-        drawAbilityHud(by); drawHeavenHud(by);
+        drawAbilityHud(by); drawHeavenHud(by); drawRaptureHud(by);
         // permanent upgrades owned (small dots)
         let ux = 116;
         UPG_KEYS.forEach((k) => {
@@ -2189,8 +3392,10 @@
         fieldTransform();
         ctx.save();
         ctx.translate(W / 2 + sx, H / 2 + sy); ctx.rotate(rot);
-        ctx.scale(cam.zoom, cam.zoom * (1 - cam.pitch * CAMERA.pitchSquash)); ctx.translate(-W / 2, -H / 2);   // the camera
+        const beatZ = RP && S.rp.on ? 1 + S.rp.beatZoom : 1;                // SPACE RAPTURE heartbeat punch
+        ctx.scale(cam.zoom * beatZ, cam.zoom * beatZ * (1 - cam.pitch * CAMERA.pitchSquash)); ctx.translate(-W / 2, -H / 2);   // the camera
         drawBg();
+        if (RP && S.rp.on) drawRaptureLow();
         S.items.forEach(drawItem);
         S.enemies.forEach(drawEnemy);
         S.bosses.forEach(drawBoss);
@@ -2205,6 +3410,8 @@
           else { ctx.fillStyle = "rgba(51,225,255,.3)"; ctx.fillRect(b.x - 2, b.y + 6, 4, 14); ctx.fillStyle = "#33e1ff"; ctx.fillRect(b.x - 2, b.y - 9, 4, 18); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 1, b.y - 7, 2, 10); }
         });
         S.eb.forEach((b) => { ctx.fillStyle = b.c; ctx.fillRect(b.x - 6, b.y - 6, 12, 12); ctx.fillStyle = "#fff"; ctx.fillRect(b.x - 3, b.y - 3, 6, 6); });
+        if (RP && S.rp.on) drawRaptureHigh();
+        if (CHN) drawChain();
         drawShip();
         S.rings.forEach((r) => { ctx.globalAlpha = Math.max(0, r.life / r.total); ctx.strokeStyle = r.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke(); });
         drawParts();
@@ -2213,6 +3420,7 @@
         ctx.globalAlpha = 1;
         ctx.restore();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (RP && S.rp.on) { drawRaptureScreen(); drawShiftScreen(); }
         if (S.flash > 0) { ctx.globalAlpha = Math.min(1, S.flash * 1.2); ctx.fillStyle = S.flashC; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; }
         if (S.p.hp === 1 && !S.p.dead) {          // low health: red pulse at the edges
           const a = 0.25 + Math.sin(performance.now() / 160) * 0.15;
@@ -2223,6 +3431,7 @@
           ctx.globalAlpha = a; ctx.fillStyle = lowGrad; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1;
         }
         drawHud();
+        if (CHN) drawChainScreen();
       }
 
       function frame(now) {
@@ -2244,7 +3453,10 @@
           removeEventListener("keydown", onKey); removeEventListener("keyup", onKey);
           cv.removeEventListener("pointerdown", onDown); removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onUp);
         },
-        pause(p) { paused = p; ptr.on = false; for (const k in keys) keys[k] = false; if (!p) last = performance.now(); },
+        pause(p) {
+          paused = p; ptr.on = false; for (const k in keys) keys[k] = false; if (!p) last = performance.now();
+          if (RP && S && S.rp.on) rapturePause(p);
+        },
         // phone rotated / browser bars changed: stretch the playfield to the new screen shape
         setLength(L) {
           if (!LAND || !L || L === H) return;
@@ -2253,6 +3465,7 @@
           if (S) {                                   // keep everything the same distance from your end of the field
             [S.p, ...S.enemies, ...S.bosses, ...S.items, ...S.bullets, ...S.eb, ...S.parts, ...S.ab.thrown, ...S.ab.rockets, ...S.ab.arms, ...S.hv.allies, ...S.hv.arrows, ...S.hv.planes, ...S.hv.bombs, ...S.hv.fmissiles].forEach((o) => { if (o && typeof o.y === "number") o.y += shift; });
             S.bosses.forEach((B) => { if (typeof B.ty === "number") B.ty += Math.max(0, shift * 0.3); });
+            if (S.rp.on) { S.rp.dy += shift; S.rp.oy += shift; }
             S.p.x = clamp(S.p.x, BOUND.x0, BOUND.x1); S.p.y = clamp(S.p.y, BOUND.y0, BOUND.y1);
           }
         },
@@ -2260,6 +3473,8 @@
         _wave(n) { S.wave = n - 1; S.enemies = []; S.queue = []; S.bosses = []; S.state = "break"; S.stateT = 0.01; S.t = S.t || 0.001; },
         _clear() { S.queue = []; S.enemies = []; S.bosses = []; S.state = "fight"; S.t = S.t || 0.001; },
         _debug() { return { paused, running, state: S.state, wave: S.wave, t: S.t, ab: { on: S.ab.on, cd: S.ab.cd, missiles: S.ab.missiles, stats: S.ab.stats, modes: S.ab.arms.map((a) => a.mode), moves: S.ab.moveLog, stance: S.ab.stance, tearCd: S.ab.tearCd },
+          ch: CHN ? { on: S.ch.on, quake: S.ch.quake || 0, trauma: +S.cam.trauma.toFixed(2), segs: (S.ch.segs || []).length, phase: S.ch.phase, hits: S.ch.hits, cd: S.ch.cd, slow: S.ch.slow, qte: S.ch.qte && { pos: S.ch.qte.pos, speed: S.ch.qte.speed, z0: S.ch.qte.z0, zw: S.ch.qte.zw, t: S.ch.qte.t, res: S.ch.qte.res } } : null,
+          rp: RP ? { on: S.rp.on, t: S.rp.t, cd: S.rp.cd, frozen: S.rp.on && S.rp.scale === 0, R: S.rp.R, front: S.rp.front, hole: S.rp.hole, broken: S.rp.broken, beats: S.rp.beats, played: S.rp.played, enemies: S.enemies.length, queue: S.queue.length, score: S.score, wave: S.wave, shift: !!S.rp.shift, upgOwed: S.upgOwed, bossHp: S.bosses.map((B) => +(B.hp / B.maxHp).toFixed(3)), bossAt: S.bosses.map((B) => [Math.round(B.x), Math.round(B.y), Math.round(B.r), B.crk || 0]), at: [Math.round(S.rp.ox || 0), Math.round(S.rp.oy || 0)], enemyHp: S.enemies.map((e) => +(e.hp / e.maxHp).toFixed(2)) } : null,
           hv: HV ? { on: S.hv.on, cd: S.hv.cd, allies: S.hv.allies.length, rodsT: S.hv.rodsT, rodsCd: S.hv.rodsCd, arrows: S.hv.arrows.length, frT: S.hv.frT, usedFr: S.hv.usedFr, planes: S.hv.planes.length, bombs: S.hv.bombs.length, stats: S.hv.stats } : null, dead: S.p.dead, hp: S.p.hp, lives: S.p.lives }; }
       };
     }
