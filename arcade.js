@@ -745,8 +745,16 @@
   function setPaused(p) {
     if (!game || overState === "over" || overState === "choose" || p === paused) return;
     paused = p; game.pause(p); SFX.pause();    if (p) { overState = "pause"; showOver(`<h2>PAUSED</h2><div class="ar-row"><button class="ar-pbtn green" data-ar="resume">RESUME</button>
-      <button class="ar-pbtn cyan" data-ar="retry">RESTART</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>`); }
+      <button class="ar-pbtn cyan" data-ar="retry">RESTART</button><button class="ar-pbtn red" data-ar="endrun">END RUN</button><button class="ar-pbtn" data-ar="tomenu">MENU</button></div>
+      <p class="ar-cloud">END RUN finishes the game here and keeps your score · MENU and RESTART throw it away</p>`); }
     else { hideOver(); document.activeElement?.blur?.(); }
+  }
+  // END RUN (pause menu): game over right now with the score so far, so it counts like any other finished game
+  function endRun() {
+    if (!game || overState !== "pause" || !game.progress) return;
+    const p = game.progress();
+    SFX.select();
+    api.gameOver(p.score, p.wave != null ? "ENDED ON WAVE " + p.wave : "RUN ENDED", { wave: p.wave });
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "game") setPaused(true); });
 
@@ -827,6 +835,7 @@
     if (a === "start" || a === "retry") return startGame();
     if (a === "pause") return setPaused(!paused);
     if (a === "resume") return setPaused(false);
+    if (a === "endrun") return endRun();
     if (t === juke) return closeJuke();
     const j = t.closest("[data-j]")?.dataset.j;
     if (j === "toggle") { if (!music.audio.paused) { mFade(0, 300, () => music.audio.pause()); } else { if (settings.mode === "off") settings.mode = "auto"; saveSettings(); playTrack(music.idx < 0 ? pickTrack() : music.idx, true); } return; }
